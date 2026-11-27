@@ -151,6 +151,10 @@ public struct SleepDetectorState: Codable, Equatable, Sendable {
     /// samples over the last `wakeStepLookbackMin` (+1 anchor just older, so the first in-window
     /// increment counts). Persisted; a legacy blob without it decodes to [].
     public var stepSamples: [SleepStepSample]
+    /// The same trailing samples for the phone's own day total (AAPS 6.2.0 `36a81e3f0f`), kept apart
+    /// from the watch's so a step on either device counts as soon as it lands. Persisted; a legacy
+    /// blob without it decodes to [].
+    public var phoneStepSamples: [SleepStepSample]
     /// Count of consecutive cycles with avgHr above the wake floor; any miss (null or low) resets it.
     /// Persisted; a legacy blob without it decodes to 0.
     public var hrHighStreak: Int
@@ -168,6 +172,7 @@ public struct SleepDetectorState: Codable, Equatable, Sendable {
         sleepEntryReason: String? = nil,
         wakeReason: String? = nil,
         stepSamples: [SleepStepSample] = [],
+        phoneStepSamples: [SleepStepSample] = [],
         hrHighStreak: Int = 0
     ) {
         self.state = state
@@ -178,6 +183,7 @@ public struct SleepDetectorState: Codable, Equatable, Sendable {
         self.sleepEntryReason = sleepEntryReason
         self.wakeReason = wakeReason
         self.stepSamples = stepSamples
+        self.phoneStepSamples = phoneStepSamples
         self.hrHighStreak = hrHighStreak
     }
 
@@ -189,6 +195,7 @@ public struct SleepDetectorState: Codable, Equatable, Sendable {
         case lastFreshHrSampleMs
         case sleepEntryReason
         case stepSamples
+        case phoneStepSamples
         case hrHighStreak
     }
 
@@ -206,6 +213,7 @@ public struct SleepDetectorState: Codable, Equatable, Sendable {
         wakeReason = nil // transient — never persisted/decoded
         resumeBurstIgnored = false // transient
         stepSamples = try c.decodeIfPresent([SleepStepSample].self, forKey: .stepSamples) ?? []
+        phoneStepSamples = try c.decodeIfPresent([SleepStepSample].self, forKey: .phoneStepSamples) ?? []
         hrHighStreak = try c.decodeIfPresent(Int.self, forKey: .hrHighStreak) ?? 0
     }
 }
@@ -248,6 +256,9 @@ public struct SleepDetectorInputs {
     /// AAPS 5f7a481f28) — the wear bridge delivers steps in batches invisible to the phone-bucket
     /// `steps15min`. -1 = unavailable (legacy 15-min-bucket wake evidence only).
     public var stepsToday: Int
+    /// The phone's own cumulative steps today, kept apart from `stepsToday` (AAPS `stepsTodayPhone`).
+    /// -1 = unavailable.
+    public var stepsTodayPhone: Int
     /// The morning lie-in (AAPS 3111f79ee2, live in Boost 6.3.2): SLEEPING is held this many minutes
     /// past nightEnd, and 60-min step growth at `sleepInStepsThreshold` (the sleep-in steps setting)
     /// ends it. 0 disables the hold. A threshold of 0 falls back to `wakeStepStrongThreshold`.
@@ -280,6 +291,7 @@ public struct SleepDetectorInputs {
         nowMs: Double,
         autoBySleep: Bool,
         stepsToday: Int = -1,
+        stepsTodayPhone: Int = -1,
         sleepInStepsThreshold: Int = 0,
         sleepInWindowMin: Int = 0,
         hrFeedPresent: Bool = true,
@@ -301,6 +313,7 @@ public struct SleepDetectorInputs {
         self.nowMs = nowMs
         self.autoBySleep = autoBySleep
         self.stepsToday = stepsToday
+        self.stepsTodayPhone = stepsTodayPhone
         self.sleepInStepsThreshold = sleepInStepsThreshold
         self.sleepInWindowMin = sleepInWindowMin
         self.hrFeedPresent = hrFeedPresent
@@ -387,7 +400,14 @@ public enum SleepStateDetector {
         if inputs.stepsToday >= 0 {
             Self.recordStepSample(&newState.stepSamples, nowMs: inputs.nowMs, stepsToday: inputs.stepsToday)
         }
-        let stepsInLookback = Self.stepGrowth(newState.stepSamples, nowMs: inputs.nowMs, lookbackMin: C.wakeStepLookbackMin)
+        if inputs.stepsTodayPhone >= 0 {
+            Self.recordStepSample(&newState.phoneStepSamples, nowMs: inputs.nowMs, stepsToday: inputs.stepsTodayPhone)
+        }
+        // Growth on each series, larger taken: a step on either device counts as soon as it lands.
+        let stepsInLookback = max(
+            Self.stepGrowth(newState.stepSamples, nowMs: inputs.nowMs, lookbackMin: C.wakeStepLookbackMin),
+            Self.stepGrowth(newState.phoneStepSamples, nowMs: inputs.nowMs, lookbackMin: C.wakeStepLookbackMin)
+        )
         newState.hrHighStreak = (avgHr != nil && avgHr! > wakeFloor) ? newState.hrHighStreak + 1 : 0
 
         // Drought-qualified candidacy (2026-06-05 / 2026-07-08): HR feed UNRELIABLE (dead OR
@@ -438,7 +458,8 @@ public enum SleepStateDetector {
                             state: .sleeping, enteredAtMs: inputs.nowMs,
                             lastFreshHrSampleMs: newState.lastFreshHrSampleMs,
                             sleepEntryReason: sleepEntryReasonValue,
-                            stepSamples: newState.stepSamples, hrHighStreak: newState.hrHighStreak
+                            stepSamples: newState.stepSamples, phoneStepSamples: newState.phoneStepSamples,
+                            hrHighStreak: newState.hrHighStreak
                         )
                         transitioned = true
                     }
@@ -451,7 +472,8 @@ public enum SleepStateDetector {
                 newState = SleepDetectorState(
                     state: .preSleep, enteredAtMs: inputs.nowMs,
                     lastFreshHrSampleMs: newState.lastFreshHrSampleMs,
-                    stepSamples: newState.stepSamples, hrHighStreak: newState.hrHighStreak
+                    stepSamples: newState.stepSamples, phoneStepSamples: newState.phoneStepSamples,
+                    hrHighStreak: newState.hrHighStreak
                 )
                 transitioned = true
             }
@@ -464,7 +486,8 @@ public enum SleepStateDetector {
                 newState = SleepDetectorState(
                     state: .awake, enteredAtMs: inputs.nowMs,
                     lastFreshHrSampleMs: newState.lastFreshHrSampleMs,
-                    stepSamples: newState.stepSamples, hrHighStreak: newState.hrHighStreak
+                    stepSamples: newState.stepSamples, phoneStepSamples: newState.phoneStepSamples,
+                    hrHighStreak: newState.hrHighStreak
                 )
                 transitioned = true
             }
@@ -473,7 +496,8 @@ public enum SleepStateDetector {
                 newState = SleepDetectorState(
                     state: .awake, enteredAtMs: inputs.nowMs,
                     lastFreshHrSampleMs: newState.lastFreshHrSampleMs,
-                    stepSamples: newState.stepSamples, hrHighStreak: newState.hrHighStreak
+                    stepSamples: newState.stepSamples, phoneStepSamples: newState.phoneStepSamples,
+                    hrHighStreak: newState.hrHighStreak
                 )
                 transitioned = true
                 // PRE_SLEEP starts preSleepLeadMin before nightStart and does not check the candidacy
@@ -488,7 +512,8 @@ public enum SleepStateDetector {
                             state: .sleeping, enteredAtMs: inputs.nowMs,
                             lastFreshHrSampleMs: newState.lastFreshHrSampleMs,
                             sleepEntryReason: sleepEntryReasonValue,
-                            stepSamples: newState.stepSamples, hrHighStreak: newState.hrHighStreak
+                            stepSamples: newState.stepSamples, phoneStepSamples: newState.phoneStepSamples,
+                            hrHighStreak: newState.hrHighStreak
                         )
                         transitioned = true
                     }
@@ -504,7 +529,8 @@ public enum SleepStateDetector {
                     state: .awake, enteredAtMs: inputs.nowMs,
                     lastFreshHrSampleMs: newState.lastFreshHrSampleMs,
                     wakeReason: "boundary", // NOT a genuine wake — excluded from learning
-                    stepSamples: newState.stepSamples, hrHighStreak: newState.hrHighStreak
+                    stepSamples: newState.stepSamples, phoneStepSamples: newState.phoneStepSamples,
+                    hrHighStreak: newState.hrHighStreak
                 )
                 transitioned = true
             } else if transmissionResumeWake {
@@ -513,7 +539,8 @@ public enum SleepStateDetector {
                     state: .awake, enteredAtMs: inputs.nowMs,
                     lastFreshHrSampleMs: newState.lastFreshHrSampleMs,
                     wakeReason: "resume", // genuine wake signal
-                    stepSamples: newState.stepSamples, hrHighStreak: newState.hrHighStreak
+                    stepSamples: newState.stepSamples, phoneStepSamples: newState.phoneStepSamples,
+                    hrHighStreak: newState.hrHighStreak
                 )
                 transitioned = true
             } else {
