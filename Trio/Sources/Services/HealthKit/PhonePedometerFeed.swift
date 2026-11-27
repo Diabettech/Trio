@@ -30,6 +30,15 @@ final class PhonePedometerFeed: @unchecked Sendable {
     typealias Query = (Date, Date) async -> (steps: Int?, error: String?)
 
     private let query: Query
+    private let lock = NSLock()
+    private var lastLive: Date?
+
+    /// The last refresh on which every window was read, for the lie-in's 30-minute grace.
+    var lastLiveAt: Date? {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastLive
+    }
 
     init(query: Query? = nil) {
         self.query = query ?? Self.motionQuery(CMPedometer())
@@ -71,6 +80,12 @@ final class PhonePedometerFeed: @unchecked Sendable {
         }
         let today = await query(Calendar.current.startOfDay(for: now), now)
         if let error = today.error { lastError = error }
-        return Reading(windows: windows, today: today.steps, error: lastError)
+        let reading = Reading(windows: windows, today: today.steps, error: lastError)
+        if reading.live {
+            lock.lock()
+            lastLive = now
+            lock.unlock()
+        }
+        return reading
     }
 }

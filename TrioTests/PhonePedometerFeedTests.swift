@@ -32,4 +32,15 @@ import Testing
         #expect(r.live)
         #expect(r.today == 0)
     }
+
+    @Test("Only a full read moves the time the lie-in grace counts from") func lastLiveAt() async {
+        var fail = false
+        let feed = PhonePedometerFeed { (_: Date, _: Date) -> (steps: Int?, error: String?) in fail ? (nil, "x") : (0, nil) }
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(feed.lastLiveAt == nil)
+        _ = await feed.read(now: t0)
+        fail = true
+        _ = await feed.read(now: t0.addingTimeInterval(300))
+        #expect(feed.lastLiveAt == t0)
+    }
 }

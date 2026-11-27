@@ -212,6 +212,9 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // stepsToday = highest cumulative today count across all sources (AAPS: max(wear, phone)) —
         // -1 when no source reported, so the detector falls back to the legacy 15-min bucket.
         let stepsTodayCumulative = todayBySource.values.max() ?? -1
+        // The pedometer counts for the lie-in for 30 minutes after a full read, so one failed query
+        // cannot end the hold for good (AAPS phoneLive is live once per boot).
+        let pedometerRecentlyRead = PhonePedometerFeed.shared.lastLiveAt.map { now.timeIntervalSince($0) <= 30 * 60 } ?? false
         let prevSleep = prev?.sleepState ?? SleepDetectorState(state: .awake, enteredAtMs: nowMs)
         let sleep = SleepStateDetector.step(
             SleepDetectorInputs(
@@ -234,7 +237,11 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 sleepInStepsThreshold: Int(d(prefs.boostSleepInSteps)),
                 sleepInWindowMin: Int(d(prefs.boostSleepInHours) * 60),
                 hrFeedPresent: hrFeed,
-                stepsAvailable: stepsAvailable
+                // As AAPS StepFeed.availableForLieIn (bb8c3305ea): a feed counts for 30 minutes after its
+                // last read here, since sleep cannot restart after night end, so one dark cycle would end
+                // the lie-in for good. With Health alone a locked cycle ends it, which is intended: a hold
+                // that only steps can end has nothing that can end it on a locked phone.
+                stepsAvailable: healthRead || (extraFeedsDose && pedometerRecentlyRead)
             ),
             prevSleep
         )
