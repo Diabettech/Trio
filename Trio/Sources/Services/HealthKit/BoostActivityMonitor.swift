@@ -137,7 +137,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         pedometer.ensureRunning(now: now)
         let pedo = [5, 15, 30, 60].map { pedometer.steps(lastMinutes: $0, nowMs: nowMs) }
         let stepsAvailable = healthRead || pedometer.isLive
-        let window = { (i: Int) in max(healthRead ? stepSums[i] ?? 0 : 0, Double(pedo[i] ?? 0)) }
+        let window = { (index: Int) in max(healthRead ? stepSums[index] ?? 0 : 0, Double(pedo[index] ?? 0)) }
         let steps5 = Int(window(0))
         let steps15 = Int(window(1))
         let steps30 = window(2)

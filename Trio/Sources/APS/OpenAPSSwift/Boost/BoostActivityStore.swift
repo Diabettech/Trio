@@ -49,7 +49,7 @@ struct BoostActivitySnapshot: Codable, Sendable {
     var effectiveNightEndMin: Int? = nil
     // Whether this refresh read the steps (AAPS StepFeed.available). False on a locked iPhone, where
     // 0 steps is not evidence of lying in. nil in older snapshots, read as available.
-    var stepsAvailable: Bool? = nil
+    var stepsAvailable: Bool?
 
     var updatedAt: Date
 }
