@@ -255,7 +255,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // from the detector's effective night end since Boost 6.3.0 (AAPS 290348d59a).
         let sleepInMinutes = Int(d(prefs.boostSleepInHours) * 60)
         let lieIn: Bool = {
-            guard sleepInMinutes > 0 else { return false }
+            // Unread steps are not a person in bed (AAPS StepFeed.sleepInActive).
+            guard sleepInMinutes > 0, stepsAvailable else { return false }
             let windowEnd = (effectiveNightEnd + sleepInMinutes) % 1440
             guard NightMode.minuteInWindow(now: nowMinute, start: effectiveNightEnd, end: windowEnd)
             else { return false }
@@ -391,6 +392,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
             hrSourceStates: hrRes.note,
             lastSleepBoundaryExitMs: lastBoundaryExitMs,
             effectiveNightEndMin: effectiveNightEnd,
+            stepsAvailable: stepsAvailable,
             updatedAt: now
         )
         BoostActivityStore.shared.snapshot = snap

@@ -47,6 +47,9 @@ struct BoostActivitySnapshot: Codable, Sendable {
     // The detector's effective (learned, later-only) night end in minutes of day; the lie-in window
     // starts here (AAPS Boost 6.3.0). nil in older snapshots, which fall back to the configured end.
     var effectiveNightEndMin: Int? = nil
+    // Whether this refresh read the steps (AAPS StepFeed.available). False on a locked iPhone, where
+    // 0 steps is not evidence of lying in. nil in older snapshots, read as available.
+    var stepsAvailable: Bool? = nil
 
     var updatedAt: Date
 }

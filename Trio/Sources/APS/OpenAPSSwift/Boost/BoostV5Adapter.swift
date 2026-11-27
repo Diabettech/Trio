@@ -491,7 +491,9 @@ enum BoostV5Adapter {
         let sleepInMinutes = Int((dbl(preferences.boostSleepInHours) ?? 2.0) * 60)
         guard sleepInMinutes > 0 else { return false }
         guard let snap = BoostActivityStore.shared.snapshot, clock.timeIntervalSince(snap.updatedAt) <= 1800,
-              let steps60 = snap.steps60min else { return false }
+              let steps60 = snap.steps60min,
+              // Unread steps are not a person in bed (AAPS StepFeed.sleepInActive).
+              snap.stepsAvailable ?? true else { return false }
         let nightEnd = snap.effectiveNightEndMin ?? Int((dbl(preferences.boostNightModeEndHour) ?? 7) * 60)
         let windowEnd = (nightEnd + sleepInMinutes) % 1440
         let now = minuteOfDay(clock)
