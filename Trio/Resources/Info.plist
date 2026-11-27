@@ -91,6 +91,8 @@
 	<string>Health App is used to store blood glucose, carbs and insulin, and to read steps and heart rate for activity-aware dosing</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Health App is used to store blood glucose, carbs and insulin</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Trio reads the iPhone's step count for activity-aware dosing while the phone is locked, when Health cannot be read</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(COPYRIGHT_NOTICE)</string>
 	<key>NSSupportsLiveActivities</key>

@@ -87,6 +87,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     /// made a choice, then calls back immediately. Refreshes on completion so sensing engages.
     func requestAuthorization() {
         guard HKHealthStore.isHealthDataAvailable() else { return }
+        // Asks for Motion & Fitness while the app is in front, where the prompt can show.
+        PhonePedometerFeed.shared.ensureRunning()
         let readTypes = Set([stepType, hrType, restingHRType].compactMap { $0 })
         guard !readTypes.isEmpty else { return }
         healthKitStore.requestAuthorization(toShare: [], read: readTypes) { [weak self] success, _ in
@@ -127,11 +129,19 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         let stepSums = await [steps5Task, steps15Task, steps30Task, steps60Task]
         // A failed read is what HealthKit returns while the iPhone is locked. The windows then read 0,
         // which is not evidence of rest, so the inactivity raise is withheld (AAPS StepFeed).
-        let stepsAvailable = !stepSums.contains(nil)
-        let steps5 = Int(stepSums[0] ?? 0)
-        let steps15 = Int(stepSums[1] ?? 0)
-        let steps30 = stepSums[2] ?? 0
-        let steps60 = Int(stepSums[3] ?? 0)
+        let healthRead = !stepSums.contains(nil)
+        // The iPhone's motion chip (AAPS StepService): readable while locked, where Health is not.
+        // Windows are the larger of the two, as AAPS blends phone and watch, so a source can only add
+        // movement; with Health locked the pedometer alone. Available when either read, as StepFeed.
+        let pedometer = PhonePedometerFeed.shared
+        pedometer.ensureRunning(now: now)
+        let pedo = [5, 15, 30, 60].map { pedometer.steps(lastMinutes: $0, nowMs: nowMs) }
+        let stepsAvailable = healthRead || pedometer.isLive
+        let window = { (i: Int) in max(healthRead ? stepSums[i] ?? 0 : 0, Double(pedo[i] ?? 0)) }
+        let steps5 = Int(window(0))
+        let steps15 = Int(window(1))
+        let steps30 = window(2)
+        let steps60 = Int(window(3))
         let avgHr = await hrAvgTask ?? 0
         let latestHr = await latestHrTask ?? 0
         let restingHr = await restingTask ?? 0
@@ -211,6 +221,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 nowMs: nowMs,
                 autoBySleep: prefs.boostNightModeAutoBySleep,
                 stepsToday: stepsTodayCumulative,
+                stepsTodayPhone: pedometer.stepsToday(now: now),
                 // The lie-in hold, as AAPS passes it since Boost 6.3.2.
                 sleepInStepsThreshold: Int(d(prefs.boostSleepInSteps)),
                 sleepInWindowMin: Int(d(prefs.boostSleepInHours) * 60),
@@ -400,7 +411,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
 
         debug(
             .healthKit,
-            "BoostActivityMonitor: steps5/15/30/60=\(steps5)/\(steps15)/\(Int(steps30))/\(steps60) hr=\(Int(latestHr)) rhr=\(Int(restingHr)) state=\(activity.state.rawValue) asleep=\(asleep) postEx=\(recovery.inRecoveryWindow) gate=\(raiseGateOpen)\(sleepSignals.boundaryHold ? " boundaryHold" : "")\(stepsAvailable ? "" : " steps:UNAVAILABLE")"
+            "BoostActivityMonitor: steps5/15/30/60=\(steps5)/\(steps15)/\(Int(steps30))/\(steps60) hr=\(Int(latestHr)) rhr=\(Int(restingHr)) state=\(activity.state.rawValue) asleep=\(asleep) postEx=\(recovery.inRecoveryWindow) gate=\(raiseGateOpen)\(sleepSignals.boundaryHold ? " boundaryHold" : "")\(stepsAvailable ? "" : " steps:UNAVAILABLE") health=\(healthRead ? "read" : "locked") pedometer=\(PhonePedometerFeed.authorization),\(pedometer.isLive ? "live" : "none")\(pedometer.lastError.map { ",err=\($0)" } ?? "") p60=\(pedo[3].map(String.init) ?? "-") hk60=\(stepSums[3].map { String(Int($0)) } ?? "-")"
         )
         debug(
             .healthKit,
