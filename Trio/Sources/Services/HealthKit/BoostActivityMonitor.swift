@@ -36,6 +36,9 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     private var hrFeedCheckedAt: Date = .distantPast
     private var hrFeedPresentCached = true
 
+    /// Whether the phone pedometer and the watch feed reach dosing (see the shortcut where it is read).
+    static let extraStepFeedsDose = false
+
     private var stepType: HKQuantityType? { HKObjectType.quantityType(forIdentifier: .stepCount) }
     private var hrType: HKQuantityType? { HKObjectType.quantityType(forIdentifier: .heartRate) }
     private var restingHRType: HKQuantityType? { HKObjectType.quantityType(forIdentifier: .restingHeartRate) }
@@ -88,7 +91,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     func requestAuthorization() {
         guard HKHealthStore.isHealthDataAvailable() else { return }
         // Asks for Motion & Fitness while the app is in front, where the prompt can show.
-        PhonePedometerFeed.shared.ensureRunning()
+        Task { _ = await PhonePedometerFeed.shared.read() }
         let readTypes = Set([stepType, hrType, restingHRType].compactMap { $0 })
         guard !readTypes.isEmpty else { return }
         healthKitStore.requestAuthorization(toShare: [], read: readTypes) { [weak self] success, _ in
@@ -130,14 +133,18 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // A failed read is what HealthKit returns while the iPhone is locked. The windows then read 0,
         // which is not evidence of rest, so the inactivity raise is withheld (AAPS StepFeed).
         let healthRead = !stepSums.contains(nil)
-        // The iPhone's motion chip (AAPS StepService): readable while locked, where Health is not.
-        // Windows are the larger of the two, as AAPS blends phone and watch, so a source can only add
-        // movement; with Health locked the pedometer alone. Available when either read, as StepFeed.
-        let pedometer = PhonePedometerFeed.shared
-        pedometer.ensureRunning(now: now)
-        let pedo = [5, 15, 30, 60].map { pedometer.steps(lastMinutes: $0, nowMs: nowMs) }
-        let stepsAvailable = healthRead || pedometer.isLive
-        let window = { (index: Int) in max(healthRead ? stepSums[index] ?? 0 : 0, Double(pedo[index] ?? 0)) }
+        // The iPhone's motion chip (AAPS StepService): readable while locked, where Health is not. Each
+        // window is the larger of the two, as AAPS blends its step sources, so a source can only add
+        // movement, and the steps count as available when either was read (StepFeed).
+        // shortcut: the pedometer is shadow-only (logged, not used) until the device test shows what it
+        // reads on a locked phone; set extraStepFeedsDose true to let it dose.
+        let extraFeedsDose = Self.extraStepFeedsDose
+        let pedometer = await PhonePedometerFeed.shared.read(now: now)
+        let pedo = pedometer.windows
+        let stepsAvailable = healthRead || (extraFeedsDose && pedometer.live)
+        let window = { (index: Int) in
+            max(healthRead ? stepSums[index] ?? 0 : 0, extraFeedsDose ? Double(pedo[index] ?? 0) : 0)
+        }
         let steps5 = Int(window(0))
         let steps15 = Int(window(1))
         let steps30 = window(2)
@@ -205,6 +212,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // stepsToday = highest cumulative today count across all sources (AAPS: max(wear, phone)) —
         // -1 when no source reported, so the detector falls back to the legacy 15-min bucket.
         let stepsTodayCumulative = todayBySource.values.max() ?? -1
+        let prevSleep = prev?.sleepState ?? SleepDetectorState(state: .awake, enteredAtMs: nowMs)
         let sleep = SleepStateDetector.step(
             SleepDetectorInputs(
                 hrReadings: hrReadings,
@@ -221,14 +229,14 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 nowMs: nowMs,
                 autoBySleep: prefs.boostNightModeAutoBySleep,
                 stepsToday: stepsTodayCumulative,
-                stepsTodayPhone: pedometer.stepsToday(now: now),
+                stepsTodayPhone: extraFeedsDose ? pedometer.today ?? -1 : -1,
                 // The lie-in hold, as AAPS passes it since Boost 6.3.2.
                 sleepInStepsThreshold: Int(d(prefs.boostSleepInSteps)),
                 sleepInWindowMin: Int(d(prefs.boostSleepInHours) * 60),
                 hrFeedPresent: hrFeed,
                 stepsAvailable: stepsAvailable
             ),
-            prev?.sleepState ?? SleepDetectorState(state: .awake, enteredAtMs: nowMs)
+            prevSleep
         )
         let asleep = sleep.state == .sleeping
         if sleep.resumeBurstIgnored {
@@ -411,7 +419,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
 
         debug(
             .healthKit,
-            "BoostActivityMonitor: steps5/15/30/60=\(steps5)/\(steps15)/\(Int(steps30))/\(steps60) hr=\(Int(latestHr)) rhr=\(Int(restingHr)) state=\(activity.state.rawValue) asleep=\(asleep) postEx=\(recovery.inRecoveryWindow) gate=\(raiseGateOpen)\(sleepSignals.boundaryHold ? " boundaryHold" : "")\(stepsAvailable ? "" : " steps:UNAVAILABLE") health=\(healthRead ? "read" : "locked") pedometer=\(PhonePedometerFeed.authorization),\(pedometer.isLive ? "live" : "none")\(pedometer.lastError.map { ",err=\($0)" } ?? "") p60=\(pedo[3].map(String.init) ?? "-") hk60=\(stepSums[3].map { String(Int($0)) } ?? "-")"
+            "BoostActivityMonitor: steps5/15/30/60=\(steps5)/\(steps15)/\(Int(steps30))/\(steps60) hr=\(Int(latestHr)) rhr=\(Int(restingHr)) state=\(activity.state.rawValue) asleep=\(asleep) postEx=\(recovery.inRecoveryWindow) gate=\(raiseGateOpen)\(sleepSignals.boundaryHold ? " boundaryHold" : "")\(stepsAvailable ? "" : " steps:UNAVAILABLE") health=\(healthRead ? "read" : "locked") feeds=\(extraFeedsDose ? "dose" : "shadow") pedometer=\(PhonePedometerFeed.authorization),\(pedometer.live ? "read" : "failed")\(pedometer.error.map { ",err=\($0)" } ?? "") p60=\(pedo[3].map(String.init) ?? "-") hk60=\(stepSums[3].map { String(Int($0)) } ?? "-")"
         )
         debug(
             .healthKit,
