@@ -36,8 +36,8 @@ import Testing
         #expect(PhonePedometerFeed.growth(samples, sinceMs: 20 * min, nowMs: 60 * min) == 0)
     }
 
-    @Test("A feed that has not reported since launch is unavailable, not 0 steps") func notLiveIsNil() {
-        let feed = PhonePedometerFeed(defaults: UserDefaults(suiteName: "PhonePedometerFeedTests")!)
+    @Test("A feed that has not reported since launch is unavailable, not 0 steps") func notLiveIsNil() throws {
+        let feed = PhonePedometerFeed(defaults: try #require(UserDefaults(suiteName: "PhonePedometerFeedTests.\(UUID())")))
         #expect(feed.steps(lastMinutes: 60, nowMs: Date().timeIntervalSince1970 * 1000) == nil)
         feed.record(S(tMs: Date().timeIntervalSince1970 * 1000, total: 10, anchorMs: 0))
         #expect(feed.steps(lastMinutes: 60, nowMs: Date().timeIntervalSince1970 * 1000) != nil)
