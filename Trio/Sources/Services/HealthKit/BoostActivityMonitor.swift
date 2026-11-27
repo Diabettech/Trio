@@ -214,7 +214,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 // The lie-in hold, as AAPS passes it since Boost 6.3.2.
                 sleepInStepsThreshold: Int(d(prefs.boostSleepInSteps)),
                 sleepInWindowMin: Int(d(prefs.boostSleepInHours) * 60),
-                hrFeedPresent: hrFeed
+                hrFeedPresent: hrFeed,
+                stepsAvailable: stepsAvailable
             ),
             prev?.sleepState ?? SleepDetectorState(state: .awake, enteredAtMs: nowMs)
         )

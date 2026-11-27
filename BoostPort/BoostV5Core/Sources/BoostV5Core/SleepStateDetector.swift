@@ -257,6 +257,11 @@ public struct SleepDetectorInputs {
     /// do not apply: sleep can start only from nightStart, on the clock with the step and meal gates
     /// (AAPS Boost 6.3.3, ecaad5ec6b).
     public var hrFeedPresent: Bool
+    /// False when the host could not read the steps this cycle (a locked iPhone, no other feed).
+    /// The lie-in hold then stands down, so SLEEPING ends at nightEnd: unread steps cannot end the
+    /// hold, and 0 steps from a dark feed is not a person lying in. A Trio difference: AAPS gates only
+    /// its separate lie-in failsafe on the feed (StepFeed.sleepInActive), not the detector's hold.
+    public var stepsAvailable: Bool
 
     public init(
         hrReadings: [SleepHrReading],
@@ -277,7 +282,8 @@ public struct SleepDetectorInputs {
         stepsToday: Int = -1,
         sleepInStepsThreshold: Int = 0,
         sleepInWindowMin: Int = 0,
-        hrFeedPresent: Bool = true
+        hrFeedPresent: Bool = true,
+        stepsAvailable: Bool = true
     ) {
         self.hrReadings = hrReadings
         self.hrWindowMinutes = hrWindowMinutes
@@ -298,6 +304,7 @@ public struct SleepDetectorInputs {
         self.sleepInStepsThreshold = sleepInStepsThreshold
         self.sleepInWindowMin = sleepInWindowMin
         self.hrFeedPresent = hrFeedPresent
+        self.stepsAvailable = stepsAvailable
     }
 }
 
@@ -334,11 +341,12 @@ public enum SleepStateDetector {
         // candidacy, 90 min before nightStart, so a sleep detected early is not ended as "boundary" on
         // the next cycle. The lie-in (AAPS 3111f79ee2) carries the hold past nightEnd to lieInEnd, so
         // the boundary exit moves there; a new sleep still cannot start after nightEnd.
-        let lieInEnd = inputs.sleepInWindowMin > 0
-            ? (inputs.nightEndMinute + inputs.sleepInWindowMin) % C.minutesPerDay : inputs.nightEndMinute
+        let sleepInWindowMin = inputs.stepsAvailable ? inputs.sleepInWindowMin : 0
+        let lieInEnd = sleepInWindowMin > 0
+            ? (inputs.nightEndMinute + sleepInWindowMin) % C.minutesPerDay : inputs.nightEndMinute
         let inHoldWindow = minuteInWrappedRange(inputs.nowMinuteOfDay, sleepCandStart, lieInEnd)
         let inPreWindow = minuteInWrappedRange(inputs.nowMinuteOfDay, sleepCandStart, inputs.nightStartMinute)
-        let inLieIn = inputs.sleepInWindowMin > 0 &&
+        let inLieIn = sleepInWindowMin > 0 &&
             minuteInWrappedRange(inputs.nowMinuteOfDay, inputs.nightEndMinute, lieInEnd)
         // One threshold for every steps-alone route, as in AAPS since 3111f79ee2 and 68ec1e2603.
         let strongStepsThreshold = inputs.sleepInStepsThreshold > 0
