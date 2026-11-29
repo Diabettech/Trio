@@ -22,9 +22,6 @@ final class WatchLiveSession: NSObject {
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
 
-    /// True while a workout session is running. Main thread only.
-    private(set) var isRunning = false
-
     static var configuration: HKWorkoutConfiguration {
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .other
@@ -129,7 +126,6 @@ final class WatchLiveSession: NSObject {
 
         self.session = session
         self.builder = builder
-        isRunning = true
         WatchActivityMonitor.shared.liveSessionDidStart()
     }
 
@@ -139,7 +135,6 @@ final class WatchLiveSession: NSObject {
         let builder = self.builder
         self.session = nil
         self.builder = nil
-        isRunning = false
 
         builder?.endCollection(withEnd: Date()) { _, _ in
             // Never save the workout

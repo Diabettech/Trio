@@ -54,12 +54,8 @@ protocol WatchActivityStorage {
     func heartRates(since date: Date) -> [WatchHeartRateSample]
     func steps(since date: Date) -> [WatchStepSample]
     func latestHeartRate() -> WatchHeartRateSample?
-    /// The latest heart rate, or nil when it is older than `maxAge`.
-    func currentHeartRate(maxAge: TimeInterval) -> WatchHeartRateSample?
     /// End of the newest step bucket received.
     func lastStepUpdate() -> Date?
-    /// True when steps were received within `maxAge`.
-    func hasCurrentSteps(maxAge: TimeInterval) -> Bool
     func stepCount(since date: Date) -> Int
     /// Steps in the last `minutes`, or nil when the newest data is older than `maxAge` or a minute in the
     /// window is missing. Use this, not `stepCount(since:)`, wherever missing data must not read as 0 steps.
@@ -160,18 +156,8 @@ final class BaseWatchActivityStorage: WatchActivityStorage, Injectable {
         processQueue.sync { loadHeartRates().last }
     }
 
-    func currentHeartRate(maxAge: TimeInterval = BaseWatchActivityStorage.maxAge) -> WatchHeartRateSample? {
-        guard let latest = latestHeartRate(), Date().timeIntervalSince(latest.date) <= maxAge else { return nil }
-        return latest
-    }
-
     func lastStepUpdate() -> Date? {
         processQueue.sync { loadSteps().last?.end }
-    }
-
-    func hasCurrentSteps(maxAge: TimeInterval = BaseWatchActivityStorage.maxAge) -> Bool {
-        guard let lastStepUpdate = lastStepUpdate() else { return false }
-        return Date().timeIntervalSince(lastStepUpdate) <= maxAge
     }
 
     func stepCount(lastMinutes minutes: Int, now: Date, maxAge: TimeInterval) -> Int? {

@@ -72,8 +72,10 @@ final class GarminActivityStore: @unchecked Sendable {
         defer { lock.unlock() }
         var s = load()
         var steps: [Sample] = []
-        if cum >= 0 {
-            if let pt = s.prevT, let pc = s.prevCum, t > pt, t - pt <= Self.maxGapS {
+        // A message no newer than the last reading (resent, or delivered late) would move the counter back
+        // and count an interval twice; its heart rate is kept, its counter is not.
+        if cum >= 0, s.prevT.map({ t > $0 }) ?? true {
+            if let pt = s.prevT, let pc = s.prevCum, t - pt <= Self.maxGapS {
                 // A counter that went down was reset at midnight; the steps since then are a lower bound.
                 steps.append(Sample(startMs: pt * 1000, endMs: t * 1000, value: cum >= pc ? cum - pc : cum))
             } else {
@@ -91,12 +93,12 @@ final class GarminActivityStore: @unchecked Sendable {
         return steps
     }
 
-    /// Age of the newest message by the face's clock; nil before one has arrived.
+    /// Age of the newest step-counter reading by the face's clock; nil before one has arrived. A message
+    /// with the counter unread (-1) does not count, since the steps since the last reading are unknown.
     func ageMs(nowMs: Double) -> Double? {
         lock.lock()
         defer { lock.unlock() }
-        let sent = load().lastSentAtMs
-        return sent > 0 ? nowMs - sent : nil
+        return load().prevCumAtMs.map { nowMs - $0 }
     }
 
     func isLive(nowMs: Double) -> Bool {
@@ -115,6 +117,14 @@ final class GarminActivityStore: @unchecked Sendable {
         return covered && isLive(nowMs: nowMs) && !heartRate(sinceMs: nowMs - Self.freshMs, nowMs: nowMs).isEmpty
     }
 
+    /// Steps in the `minutes` before the newest counter reading, not before now: the steps since that
+    /// reading are not yet known, and would read as 0. nil while the steps are not usable.
+    func steps(lastMinutes minutes: Int, nowMs: Double) -> Double? {
+        guard stepsUsable(nowMs: nowMs), let age = ageMs(nowMs: nowMs) else { return nil }
+        let end = nowMs - age
+        return steps(sinceMs: end - Double(minutes) * 60000, nowMs: end)
+    }
+
     /// Steps in [sinceMs, nowMs], a sample straddling an edge counted in proportion to its overlap.
     func steps(sinceMs: Double, nowMs: Double) -> Double {
         lock.lock()
@@ -131,9 +141,10 @@ final class GarminActivityStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let s = load()
-        guard let cum = s.prevCum, let at = s.prevCumAtMs, nowMs - at <= maxAgeMs, nowMs >= at - Self.freshMs else {
-            return nil
-        }
+        guard let cum = s.prevCum, let at = s.prevCumAtMs, nowMs - at <= maxAgeMs, nowMs >= at - Self.freshMs,
+              // worn: a face on its charger counts no steps and must not hold a lie-in
+              s.heartRate.contains(where: { $0.endMs >= nowMs - maxAgeMs && $0.endMs <= nowMs })
+        else { return nil }
         return Int(cum)
     }
 

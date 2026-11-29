@@ -164,6 +164,7 @@ checklist in the global instructions and items 23 to 27 below.
 | AlgorithmPackage stopped compiling after the dev merge (`bdcf8bacd`) | Item 19 |
 | Composed-floor wiring never compiled: missing pbxproj entry, `import BoostV5Core`, argument order, hidden by a piped exit code (`bf4834c8e`) | Items 17 and 18; `ComposedFloorTests` for the gate decision |
 | Auto-config file missing from pbxproj and wrongly imported (`8209f6134`) | Item 17 |
+| Upstream's PumpStatusStorageTests "A suspend and resume are stored in order" failed once in a full serial Trio Tests run on 29 November 2026 (two rows in swapped order) and passed 6 of 6 alone, three times on boost-step-feeds and three on boost-in-trio 3c58898a6: a flake under load, not Boost | Pre-existing; nothing yet. Run alone before calling a failure in it real |
 | Upstream moved the app to synchronized folders (nightscout dev, November 2026); the 29 November sync kept explicit entries only for the 24 BoostV5Core and 3 smoothing sources (`b57796a35`) | Item 17, by hand; the package build compiles the core directory whole, so only the full simulator build (item 18) catches a core file missing from the project |
 | Ported against upstream AAPS rather than the running build: stale v9 hypo model, HR-only sleep detector, a boost window prototyped and reverted (`AUDIT.md`, `9e54a08da`) | Items 11 and 13 |
 | What-if previews mutated persisted Boost state (`71b9c9941`) | Item 7; no test |

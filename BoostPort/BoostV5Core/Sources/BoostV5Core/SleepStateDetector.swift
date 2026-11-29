@@ -270,8 +270,8 @@ public struct SleepDetectorInputs {
     public var hrFeedPresent: Bool
     /// False when the host could not read the steps this cycle (a locked iPhone, no other feed).
     /// The lie-in hold then stands down, so SLEEPING ends at nightEnd: unread steps cannot end the
-    /// hold, and 0 steps from a dark feed is not a person lying in. A Trio difference: AAPS gates only
-    /// its separate lie-in failsafe on the feed (StepFeed.sleepInActive), not the detector's hold.
+    /// hold, and 0 steps from a dark feed is not a person lying in. As AAPS bb8c3305ea (wip-6.4.0),
+    /// which passes StepFeed.availableForLieIn here; Trio's own difference until then.
     public var stepsAvailable: Bool
 
     public init(

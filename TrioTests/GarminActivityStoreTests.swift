@@ -96,4 +96,28 @@ import Testing
         #expect(s.ingest(["boostActivity": 1], receivedAtMs: 0) == nil)
         #expect(s.ingest(msg(t0, cum: 0, hr: [[Int(t0), 0]]), receivedAtMs: 0) == nil)
     }
+
+    @Test("A message no newer than the last reading moves nothing back") func staleMessageIgnored() throws {
+        let s = try store()
+        s.ingest(msg(t0, cum: 1000), receivedAtMs: t0 * 1000)
+        s.ingest(msg(t0 + 300, cum: 1400), receivedAtMs: (t0 + 300) * 1000)
+        // the first message again, delivered late
+        #expect(s.ingest(msg(t0, cum: 1000), receivedAtMs: (t0 + 320) * 1000)?.isEmpty == true)
+        #expect(s.ingest(msg(t0 + 600, cum: 1500), receivedAtMs: (t0 + 600) * 1000)?.first?.value == 100)
+        #expect(s.steps(sinceMs: (t0 - 600) * 1000, nowMs: (t0 + 600) * 1000) == 500)
+    }
+
+    @Test("Windows end at the last counter reading, and an unread counter does not keep the feed live") func windowsEndAtReading() throws {
+        let s = try store()
+        let cum = wakes(s, from: t0, minutes: 60, cum0: 0, stepsPerWake: 50) // last reading at t0 + 3600
+        // 4 minutes later, nothing new yet: the 5-minute window is the last interval, not 0
+        #expect(s.steps(lastMinutes: 5, nowMs: (t0 + 3600 + 240) * 1000) == 50)
+        // the face keeps waking with the counter unread: not live once the last reading is 12 min old
+        for k in 1 ... 3 {
+            let t = t0 + 3600 + Double(k * 300)
+            s.ingest(msg(t, cum: -1, hr: [[Int(t) - 30, 80]]), receivedAtMs: t * 1000)
+        }
+        #expect(s.steps(lastMinutes: 60, nowMs: (t0 + 3600 + 900) * 1000) == nil)
+        _ = cum
+    }
 }
