@@ -1076,6 +1076,19 @@ extension BaseGarminManager: IQUIOverrideDelegate, IQDeviceEventDelegate, IQAppM
         let appName = appDisplayName(for: appUUID)
         debugGarmin("Message received from Garmin \(appName)")
 
+        // Heart rate and steps from the Boost face, one of the step sources Boost blends.
+        if let body = message as? [String: Any], body["boostActivity"] != nil,
+           appUUID == GarminWatchface.boost.watchfaceUUID
+        {
+            let nowMs = Date().timeIntervalSince1970 * 1000
+            if let steps = GarminActivityStore.shared.ingest(body, receivedAtMs: nowMs) {
+                debug(.watch, "Garmin activity: \(steps.count) step samples, keys \(body.keys.sorted())")
+            } else {
+                warning(.watch, "Garmin activity message not understood, keys: \(body.keys.sorted())")
+            }
+            return
+        }
+
         // If watch requests status update, send current data via unified path
         guard let statusString = message as? String, statusString == "status" else {
             return

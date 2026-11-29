@@ -160,12 +160,20 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // Fitness off there) or an unknown source, the newest minutes can read low. They then still detect
         // activity but do not make the steps available, so a low count never raises insulin for inactivity.
         let watchReliable = !watch.contains(nil) && watchActivityStorage.latestStatus()?.stepSource == "motion"
-        let stepsAvailable = healthRead || (extraFeedsDose && (pedometer.live || watchReliable))
+        // The Boost Garmin face, which wakes every 5 minutes whatever the iPhone does. Its steps count once
+        // it is live, worn and has covered the whole hour (GarminActivityStore).
+        let garmin = GarminActivityStore.shared
+        let garminUsable = garmin.stepsUsable(nowMs: nowMs)
+        let garminSteps: [Double] = [5, 15, 30, 60].map {
+            garminUsable ? garmin.steps(sinceMs: nowMs - Double($0) * 60000, nowMs: nowMs) : 0
+        }
+        let stepsAvailable = healthRead || (extraFeedsDose && (pedometer.live || watchReliable || garminUsable))
         let window = { (index: Int) in
             max(
                 healthRead ? stepSums[index] ?? 0 : 0,
                 extraFeedsDose ? Double(pedo[index] ?? 0) : 0,
-                extraFeedsDose ? Double(watch[index] ?? 0) : 0
+                extraFeedsDose ? Double(watch[index] ?? 0) : 0,
+                extraFeedsDose ? garminSteps[index] : 0
             )
         }
         let steps5 = Int(window(0))
@@ -186,6 +194,13 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
             hrReadings = watchHr.map {
                 SleepHrReading(timestampMs: $0.date.timeIntervalSince1970 * 1000.0, beatsPerMinute: $0.bpm, durationMs: 1000.0)
             }
+        }
+        let garminHr = garmin.heartRate(sinceMs: nowMs - 16 * 60000, nowMs: nowMs)
+        if extraFeedsDose, hrReadings.isEmpty, !garminHr.isEmpty {
+            let last15 = garminHr.filter { $0.endMs >= nowMs - 900_000 }
+            avgHr = last15.isEmpty ? 0 : last15.reduce(0) { $0 + $1.value } / Double(last15.count)
+            latestHr = last15.last?.value ?? 0
+            hrReadings = garminHr.map { SleepHrReading(timestampMs: $0.endMs, beatsPerMinute: $0.value, durationMs: 1000.0) }
         }
         if extraFeedsDose, restingHr == 0, let watchResting = watchActivityStorage.latestRestingHeartRate(),
            now.timeIntervalSince(watchResting.date) <= 7 * 86400
@@ -256,10 +271,11 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // minute is within 30 minutes, as AAPS's wear rows do.
         let pedometerRecentlyRead = PhonePedometerFeed.shared.lastLiveAt.map { now.timeIntervalSince($0) <= 30 * 60 } ?? false
         let watchToday = watchActivityStorage.stepsToday(now: now, maxAge: Self.watchResolveGrace)
-        // The detector's watch series has one source at a time: the watch's day total while it is recent,
-        // else Health's. When the source changes its trailing samples start empty, so a jump between two
+        // The detector's watch series has one source at a time: the Apple Watch's day total while it is
+        // recent, else the Garmin face's daily counter, else Health's. When the source changes its trailing samples start empty, so a jump between two
         // running totals never reads as movement.
-        let watchSeries = extraFeedsDose && watchToday != nil ? "watch" : "health"
+        let garminToday = garmin.dayTotal(nowMs: nowMs, maxAgeMs: Self.watchResolveGrace * 1000)
+        let watchSeries = !extraFeedsDose ? "health" : watchToday != nil ? "watch" : garminToday != nil ? "garmin" : "health"
         var prevSleep = prev?.sleepState ?? SleepDetectorState(state: .awake, enteredAtMs: nowMs)
         if let last = prev?.detectorWatchSeries, last != watchSeries { prevSleep.stepSamples = [] }
         let sleep = SleepStateDetector.step(
@@ -278,7 +294,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 nowMs: nowMs,
                 autoBySleep: prefs.boostNightModeAutoBySleep,
                 // The watch's own day total (AAPS passes the wear total here), else Health's.
-                stepsToday: watchSeries == "watch" ? watchToday ?? -1 : stepsTodayCumulative,
+                stepsToday: watchSeries == "watch" ? watchToday ?? -1
+                    : watchSeries == "garmin" ? garminToday ?? -1 : stepsTodayCumulative,
                 stepsTodayPhone: extraFeedsDose ? pedometer.today ?? -1 : -1,
                 // The lie-in hold, as AAPS passes it since Boost 6.3.2.
                 sleepInStepsThreshold: Int(d(prefs.boostSleepInSteps)),
@@ -288,7 +305,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 // last read here, since sleep cannot restart after night end, so one dark cycle would end
                 // the lie-in for good. With Health alone a locked cycle ends it, which is intended: a hold
                 // that only steps can end has nothing that can end it on a locked phone.
-                stepsAvailable: healthRead || (extraFeedsDose && (pedometerRecentlyRead || watchToday != nil))
+                stepsAvailable: healthRead ||
+                    (extraFeedsDose && (pedometerRecentlyRead || watchToday != nil || garminToday != nil))
             ),
             prevSleep
         )
@@ -474,7 +492,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
 
         debug(
             .healthKit,
-            "BoostActivityMonitor: steps5/15/30/60=\(steps5)/\(steps15)/\(Int(steps30))/\(steps60) hr=\(Int(latestHr)) rhr=\(Int(restingHr)) state=\(activity.state.rawValue) asleep=\(asleep) postEx=\(recovery.inRecoveryWindow) gate=\(raiseGateOpen)\(sleepSignals.boundaryHold ? " boundaryHold" : "")\(stepsAvailable ? "" : " steps:UNAVAILABLE") health=\(healthRead ? "read" : "locked") feeds=\(extraFeedsDose ? "dose" : "shadow") pedometer=\(PhonePedometerFeed.authorization),\(pedometer.live ? "read" : "failed")\(pedometer.error.map { ",err=\($0)" } ?? "") p60=\(pedo[3].map(String.init) ?? "-") hk60=\(stepSums[3].map { String(Int($0)) } ?? "-") w60=\(watch[3].map(String.init) ?? "-")\(watchReliable ? "" : "(activityOnly)") whr=\(watchHr.count)"
+            "BoostActivityMonitor: steps5/15/30/60=\(steps5)/\(steps15)/\(Int(steps30))/\(steps60) hr=\(Int(latestHr)) rhr=\(Int(restingHr)) state=\(activity.state.rawValue) asleep=\(asleep) postEx=\(recovery.inRecoveryWindow) gate=\(raiseGateOpen)\(sleepSignals.boundaryHold ? " boundaryHold" : "")\(stepsAvailable ? "" : " steps:UNAVAILABLE") health=\(healthRead ? "read" : "locked") feeds=\(extraFeedsDose ? "dose" : "shadow") pedometer=\(PhonePedometerFeed.authorization),\(pedometer.live ? "read" : "failed")\(pedometer.error.map { ",err=\($0)" } ?? "") p60=\(pedo[3].map(String.init) ?? "-") hk60=\(stepSums[3].map { String(Int($0)) } ?? "-") w60=\(watch[3].map(String.init) ?? "-")\(watchReliable ? "" : "(activityOnly)") whr=\(watchHr.count) g60=\(garminUsable ? String(Int(garminSteps[3])) : "-") ghr=\(garminHr.count)"
         )
         debug(
             .healthKit,
