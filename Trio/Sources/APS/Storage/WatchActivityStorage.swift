@@ -332,7 +332,9 @@ enum WatchActivityPayload {
             sample -> WatchStepSample? in
             guard let start = sample[WatchMessageKeys.start] as? TimeInterval,
                   let end = sample[WatchMessageKeys.end] as? TimeInterval,
-                  let value = sample[WatchMessageKeys.value] as? Int,
+                  // Any whole number: a count can arrive as an integer or a whole Double, and `as? Int`
+                  // rejects a Swift Double, which dropped every step sample in the payload test.
+                  let value = (sample[WatchMessageKeys.value] as? NSNumber).flatMap({ Int(exactly: $0.doubleValue) }),
                   end > start, value >= 0
             else { return nil }
             let endDate = Date(timeIntervalSince1970: end)
