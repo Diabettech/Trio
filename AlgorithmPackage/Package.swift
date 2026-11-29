@@ -72,10 +72,15 @@ let package = Package(
         .target(
             name: "Trio",
             path: ".",
-            exclude: ["OpenAPSSwiftTests", "Package.swift"],
+            // The algorithm looks up strings in the main bundle; the string
+            // catalog's duplicate keys would fail SwiftPM's symbol generation.
+            exclude: ["OpenAPSSwiftTests", "Package.swift", "Sources/Localizations"],
             sources: [
                 "Sources/APS/OpenAPSSwift",
                 "Sources/APS/Extensions/DecimalExtensions.swift",
+                // The algorithm files use the app's `debug`/`warning` helpers, which the
+                // package gets from this shim instead of the (AppKit-dependent) Logger target
+                "Sources/APS/OpenAPSSwift/AlgorithmLoggingShim.swift",
                 "BoostV5Core"
             ] + algorithmModels + algorithmHelpers,
             swiftSettings: [.define("TRIO_ALGORITHM_PACKAGE")]
