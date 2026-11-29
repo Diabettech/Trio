@@ -46,6 +46,7 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
     @Injected() private var iobService: IOBService!
     @Injected() private var notificationsManager: UserNotificationsManager!
     @Injected() private var fetchGlucoseManager: FetchGlucoseManager!
+    @Injected() private var watchActivityStorage: WatchActivityStorage!
 
     private var units: GlucoseUnits = .mgdL
     private var glucoseColorScheme: GlucoseColorScheme = .staticColor
@@ -381,6 +382,8 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                 watchState.maxProtein = self.settingsManager.settings.maxProtein
                 watchState.bolusIncrement = self.settingsManager.preferences.bolusIncrement
                 watchState.confirmBolusFaster = self.settingsManager.settings.confirmBolusFaster
+                watchState.watchActivityEnabled = self.settingsManager.settings.watchActivityEnabled
+                watchState.watchActivityPreciseMode = self.settingsManager.settings.watchActivityPreciseMode
 
                 watchState.complicationCornerValue = self.settingsManager.settings.watchComplicationCornerValue
                 watchState.complicationSecondaryValue = self.settingsManager.settings.watchComplicationSecondaryValue
@@ -600,6 +603,8 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
             WatchMessageKeys.complicationStaleMinutes: state.complicationStaleMinutes,
             WatchMessageKeys.complicationColorMode: state.complicationColorMode.rawValue,
             WatchMessageKeys.complicationRingStops: state.complicationRingStops.map(\.payload),
+            WatchMessageKeys.watchActivityEnabled: state.watchActivityEnabled,
+            WatchMessageKeys.watchActivityPreciseMode: state.watchActivityPreciseMode,
             WatchMessageKeys.units: state.units.rawValue,
             WatchMessageKeys.showForecastWatch: state.showForecast,
             WatchMessageKeys.isForecastCone: state.isForecastCone,
@@ -789,6 +794,12 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
             if message.count == 1 { return }
         }
 
+        // Live heart rate and steps: no acknowledgment, never a treatment request
+        if let activity = message[WatchMessageKeys.watchActivity] as? [String: Any] {
+            handleWatchActivity(activity)
+            return
+        }
+
         Task { @MainActor [weak self] in
             guard let self else { return }
 
@@ -929,6 +940,28 @@ final class BaseWatchManager: NSObject, WCSessionDelegate, Injectable, WatchMana
                 await self.notificationsManager.applySnooze(for: TimeInterval(snoozeMinutes * 60))
             }
         }
+
+        if let activity = userInfo[WatchMessageKeys.watchActivity] as? [String: Any] {
+            handleWatchActivity(activity)
+        }
+    }
+
+    /// Heart rate and steps measured on the watch. Sent with `sendMessage` (live) or `transferUserInfo`
+    /// (queued while the phone is out of reach); both arrive while the iPhone is locked. Bypasses the
+    /// iPhone's HealthKit store.
+    private func handleWatchActivity(_ payload: [String: Any]) {
+        guard settingsManager.settings.watchActivityEnabled else {
+            debug(.watch, "Watch activity data received while the feature is off, dropped")
+            return
+        }
+        let parsed = WatchActivityPayload.parse(payload: payload)
+        if let status = WatchActivityPayload.status(from: payload) {
+            watchActivityStorage.updateStatus(status)
+        }
+        if let resting = WatchActivityPayload.restingHeartRate(from: payload) {
+            watchActivityStorage.storeRestingHeartRate(resting)
+        }
+        watchActivityStorage.store(heartRates: parsed.heartRates, steps: parsed.steps)
     }
 
     func session(_: WCSession, didReceive file: WCSessionFile) {

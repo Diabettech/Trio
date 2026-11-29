@@ -822,6 +822,15 @@ import WidgetKit
             highGlucoseLimit = high
         }
 
+        // Precise mode first, so turning both on together starts the workout session
+        if let preciseMode = message[WatchMessageKeys.watchActivityPreciseMode] as? Bool {
+            WatchActivityMonitor.shared.setPreciseMode(preciseMode)
+        }
+
+        if let watchActivityEnabled = message[WatchMessageKeys.watchActivityEnabled] as? Bool {
+            WatchActivityMonitor.shared.setEnabled(watchActivityEnabled)
+        }
+
         if let showForecast = message[WatchMessageKeys.showForecastWatch] as? Bool {
             self.showForecast = showForecast
         }

@@ -50,6 +50,9 @@ struct BoostActivitySnapshot: Codable, Sendable {
     // Whether this refresh read the steps (AAPS StepFeed.available). False on a locked iPhone, where
     // 0 steps is not evidence of lying in. nil in older snapshots, read as available.
     var stepsAvailable: Bool?
+    // Which source fed the sleep detector's watch series ("watch" or "health"), so a change of source
+    // can start its samples empty. nil in older snapshots, which never reset.
+    var detectorWatchSeries: String?
 
     var updatedAt: Date
 }

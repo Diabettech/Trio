@@ -8,5 +8,9 @@
 	</array>
 	<key>AppGroupID</key>
 	<string>$(APP_GROUP_ID)</string>
+	<key>WKBackgroundModes</key>
+	<array>
+		<string>workout-processing</string>
+	</array>
 </dict>
 </plist>

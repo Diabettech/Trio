@@ -20,6 +20,15 @@ protocol BoostActivityMonitor {
 final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     @Injected() private var healthKitStore: HKHealthStore!
     @Injected() private var storage: FileStorage!
+    @Injected() private var watchActivityStorage: WatchActivityStorage!
+
+    /// Watch steps whose newest minute is older than this are unavailable, as a locked iPhone is for
+    /// Health. The G7 sensor wakes the watch about every 5 minutes and the newest complete minute is up
+    /// to 1 minute old then, so this allows one missed wake.
+    static let watchMaxStepAge: TimeInterval = 10 * 60
+    /// How long the watch keeps the sleep detector's watch series and counts for the lie-in after its
+    /// newest minute (AAPS WearStepSource.RESOLVE_GRACE_MS and StepFeed.availableForLieIn).
+    static let watchResolveGrace: TimeInterval = 30 * 60
 
     private var observers: [HKObserverQuery] = []
 
@@ -133,26 +142,56 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // A failed read is what HealthKit returns while the iPhone is locked. The windows then read 0,
         // which is not evidence of rest, so the inactivity raise is withheld (AAPS StepFeed).
         let healthRead = !stepSums.contains(nil)
-        // The iPhone's motion chip (AAPS StepService): readable while locked, where Health is not. Each
-        // window is the larger of the two, as AAPS blends its step sources, so a source can only add
-        // movement, and the steps count as available when either was read (StepFeed).
-        // shortcut: the pedometer is shadow-only (logged, not used) until the device test shows what it
-        // reads on a locked phone; set extraStepFeedsDose true to let it dose.
+        // Three step sources, blended as AAPS blends its phone and wear feeds: each window is the largest
+        // of them, so a source can only add movement, and the steps count as available when any of them
+        // was read (StepFeed). Health is locked whenever the iPhone is; the iPhone's motion chip (AAPS
+        // StepService) and the watch's own data, sent on each G7 sensor wake, are readable then.
+        // shortcut: the pedometer and the watch are shadow-only (logged, not used) until the device test
+        // shows what they read on a locked phone; set extraStepFeedsDose true to let them dose.
         let extraFeedsDose = Self.extraStepFeedsDose
         let pedometer = await PhonePedometerFeed.shared.read(now: now)
         let pedo = pedometer.windows
-        let stepsAvailable = healthRead || (extraFeedsDose && pedometer.live)
+        // Watch windows end at its newest minute, since the minutes since the last wake are still on the
+        // watch and would read as 0; a window with a missing minute or an old newest minute is nil.
+        let watch: [Int?] = [5, 15, 30, 60].map {
+            watchActivityStorage.stepCount(minutesEndingAtNewest: $0, now: now, maxAge: Self.watchMaxStepAge)
+        }
+        // Counted from the motion chip, the watch's steps are current; from its Health store (Motion &
+        // Fitness off there) or an unknown source, the newest minutes can read low. They then still detect
+        // activity but do not make the steps available, so a low count never raises insulin for inactivity.
+        let watchReliable = !watch.contains(nil) && watchActivityStorage.latestStatus()?.stepSource == "motion"
+        let stepsAvailable = healthRead || (extraFeedsDose && (pedometer.live || watchReliable))
         let window = { (index: Int) in
-            max(healthRead ? stepSums[index] ?? 0 : 0, extraFeedsDose ? Double(pedo[index] ?? 0) : 0)
+            max(
+                healthRead ? stepSums[index] ?? 0 : 0,
+                extraFeedsDose ? Double(pedo[index] ?? 0) : 0,
+                extraFeedsDose ? Double(watch[index] ?? 0) : 0
+            )
         }
         let steps5 = Int(window(0))
         let steps15 = Int(window(1))
         let steps30 = window(2)
         let steps60 = Int(window(3))
-        let avgHr = await hrAvgTask ?? 0
-        let latestHr = await latestHrTask ?? 0
-        let restingHr = await restingTask ?? 0
-        let hrReadings = await hrReadingsTask
+        var avgHr = await hrAvgTask ?? 0
+        var latestHr = await latestHrTask ?? 0
+        var restingHr = await restingTask ?? 0
+        var hrReadings = await hrReadingsTask
+        // Heart rate from the watch while Health has none (locked): each sample carries the time the
+        // watch measured it, so stale values leave the windows by themselves.
+        let watchHr = watchActivityStorage.heartRates(since: now.addingTimeInterval(-16 * 60)).filter { $0.date <= now }
+        if extraFeedsDose, hrReadings.isEmpty, !watchHr.isEmpty {
+            let last15 = watchHr.filter { $0.date >= now.addingTimeInterval(-15 * 60) }
+            avgHr = last15.isEmpty ? 0 : last15.reduce(0) { $0 + $1.bpm } / Double(last15.count)
+            latestHr = last15.last?.bpm ?? 0
+            hrReadings = watchHr.map {
+                SleepHrReading(timestampMs: $0.date.timeIntervalSince1970 * 1000.0, beatsPerMinute: $0.bpm, durationMs: 1000.0)
+            }
+        }
+        if extraFeedsDose, restingHr == 0, let watchResting = watchActivityStorage.latestRestingHeartRate(),
+           now.timeIntervalSince(watchResting.date) <= 7 * 86400
+        {
+            restingHr = watchResting.bpm
+        }
         let restingForCalc = restingHr > 0 ? restingHr : 60
 
         let prev = BoostActivityStore.shared.snapshot
@@ -213,9 +252,16 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // -1 when no source reported, so the detector falls back to the legacy 15-min bucket.
         let stepsTodayCumulative = todayBySource.values.max() ?? -1
         // The pedometer counts for the lie-in for 30 minutes after a full read, so one failed query
-        // cannot end the hold for good (AAPS phoneLive is live once per boot).
+        // cannot end the hold for good (AAPS phoneLive is live once per boot); the watch while its newest
+        // minute is within 30 minutes, as AAPS's wear rows do.
         let pedometerRecentlyRead = PhonePedometerFeed.shared.lastLiveAt.map { now.timeIntervalSince($0) <= 30 * 60 } ?? false
-        let prevSleep = prev?.sleepState ?? SleepDetectorState(state: .awake, enteredAtMs: nowMs)
+        let watchToday = watchActivityStorage.stepsToday(now: now, maxAge: Self.watchResolveGrace)
+        // The detector's watch series has one source at a time: the watch's day total while it is recent,
+        // else Health's. When the source changes its trailing samples start empty, so a jump between two
+        // running totals never reads as movement.
+        let watchSeries = extraFeedsDose && watchToday != nil ? "watch" : "health"
+        var prevSleep = prev?.sleepState ?? SleepDetectorState(state: .awake, enteredAtMs: nowMs)
+        if let last = prev?.detectorWatchSeries, last != watchSeries { prevSleep.stepSamples = [] }
         let sleep = SleepStateDetector.step(
             SleepDetectorInputs(
                 hrReadings: hrReadings,
@@ -231,7 +277,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 mlMealLikely: nil,
                 nowMs: nowMs,
                 autoBySleep: prefs.boostNightModeAutoBySleep,
-                stepsToday: stepsTodayCumulative,
+                // The watch's own day total (AAPS passes the wear total here), else Health's.
+                stepsToday: watchSeries == "watch" ? watchToday ?? -1 : stepsTodayCumulative,
                 stepsTodayPhone: extraFeedsDose ? pedometer.today ?? -1 : -1,
                 // The lie-in hold, as AAPS passes it since Boost 6.3.2.
                 sleepInStepsThreshold: Int(d(prefs.boostSleepInSteps)),
@@ -241,7 +288,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 // last read here, since sleep cannot restart after night end, so one dark cycle would end
                 // the lie-in for good. With Health alone a locked cycle ends it, which is intended: a hold
                 // that only steps can end has nothing that can end it on a locked phone.
-                stepsAvailable: healthRead || (extraFeedsDose && pedometerRecentlyRead)
+                stepsAvailable: healthRead || (extraFeedsDose && (pedometerRecentlyRead || watchToday != nil))
             ),
             prevSleep
         )
@@ -420,13 +467,14 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
             lastSleepBoundaryExitMs: lastBoundaryExitMs,
             effectiveNightEndMin: effectiveNightEnd,
             stepsAvailable: stepsAvailable,
+            detectorWatchSeries: watchSeries,
             updatedAt: now
         )
         BoostActivityStore.shared.snapshot = snap
 
         debug(
             .healthKit,
-            "BoostActivityMonitor: steps5/15/30/60=\(steps5)/\(steps15)/\(Int(steps30))/\(steps60) hr=\(Int(latestHr)) rhr=\(Int(restingHr)) state=\(activity.state.rawValue) asleep=\(asleep) postEx=\(recovery.inRecoveryWindow) gate=\(raiseGateOpen)\(sleepSignals.boundaryHold ? " boundaryHold" : "")\(stepsAvailable ? "" : " steps:UNAVAILABLE") health=\(healthRead ? "read" : "locked") feeds=\(extraFeedsDose ? "dose" : "shadow") pedometer=\(PhonePedometerFeed.authorization),\(pedometer.live ? "read" : "failed")\(pedometer.error.map { ",err=\($0)" } ?? "") p60=\(pedo[3].map(String.init) ?? "-") hk60=\(stepSums[3].map { String(Int($0)) } ?? "-")"
+            "BoostActivityMonitor: steps5/15/30/60=\(steps5)/\(steps15)/\(Int(steps30))/\(steps60) hr=\(Int(latestHr)) rhr=\(Int(restingHr)) state=\(activity.state.rawValue) asleep=\(asleep) postEx=\(recovery.inRecoveryWindow) gate=\(raiseGateOpen)\(sleepSignals.boundaryHold ? " boundaryHold" : "")\(stepsAvailable ? "" : " steps:UNAVAILABLE") health=\(healthRead ? "read" : "locked") feeds=\(extraFeedsDose ? "dose" : "shadow") pedometer=\(PhonePedometerFeed.authorization),\(pedometer.live ? "read" : "failed")\(pedometer.error.map { ",err=\($0)" } ?? "") p60=\(pedo[3].map(String.init) ?? "-") hk60=\(stepSums[3].map { String(Int($0)) } ?? "-") w60=\(watch[3].map(String.init) ?? "-")\(watchReliable ? "" : "(activityOnly)") whr=\(watchHr.count)"
         )
         debug(
             .healthKit,

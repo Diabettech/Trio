@@ -30,6 +30,8 @@ struct WatchState: Hashable, Equatable, Sendable, Encodable, Decodable {
     // Pump specific dosing increment
     var bolusIncrement: Decimal = 0.05
     var confirmBolusFaster: Bool = false
+    var watchActivityEnabled: Bool = false
+    var watchActivityPreciseMode: Bool = false
 
     var complicationCornerValue: WatchComplicationValue = WatchComplicationDefaults.cornerValue
     var complicationSecondaryValue: WatchComplicationValue = WatchComplicationDefaults.secondaryValue
@@ -96,6 +98,8 @@ struct WatchState: Hashable, Equatable, Sendable, Encodable, Decodable {
             lhs.complicationStaleMinutes == rhs.complicationStaleMinutes &&
             lhs.complicationColorMode == rhs.complicationColorMode &&
             lhs.complicationRingStops == rhs.complicationRingStops &&
+            lhs.watchActivityEnabled == rhs.watchActivityEnabled &&
+            lhs.watchActivityPreciseMode == rhs.watchActivityPreciseMode &&
             lhs.showForecast == rhs.showForecast &&
             lhs.isForecastCone == rhs.isForecastCone &&
             lhs.forecastStartDate == rhs.forecastStartDate &&
@@ -137,6 +141,8 @@ struct WatchState: Hashable, Equatable, Sendable, Encodable, Decodable {
         hasher.combine(complicationStaleMinutes)
         hasher.combine(complicationColorMode)
         hasher.combine(complicationRingStops)
+        hasher.combine(watchActivityEnabled)
+        hasher.combine(watchActivityPreciseMode)
         hasher.combine(showForecast)
         hasher.combine(isForecastCone)
         hasher.combine(watchSensorConfiguration)
