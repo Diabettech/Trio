@@ -30,7 +30,6 @@ final class GarminActivityStore: @unchecked Sendable {
     private struct Stored: Codable {
         var heartRate: [Sample] = []
         var steps: [Sample] = []
-        var lastSentAtMs: Double = 0
         var prevT: Double?
         var prevCum: Double?
         var prevCumAtMs: Double?
@@ -74,7 +73,8 @@ final class GarminActivityStore: @unchecked Sendable {
         var steps: [Sample] = []
         // A message no newer than the last reading (resent, or delivered late) would move the counter back
         // and count an interval twice; its heart rate is kept, its counter is not.
-        if cum >= 0, s.prevT.map({ t > $0 }) ?? true {
+        // and a face clock far ahead cannot set the reading's time, which would freeze the counter until then
+        if cum >= 0, t * 1000 <= receivedAtMs + Self.freshMs, s.prevT.map({ t > $0 }) ?? true {
             if let pt = s.prevT, let pc = s.prevCum, t - pt <= Self.maxGapS {
                 // A counter that went down was reset at midnight; the steps since then are a lower bound.
                 steps.append(Sample(startMs: pt * 1000, endMs: t * 1000, value: cum >= pc ? cum - pc : cum))
@@ -88,7 +88,6 @@ final class GarminActivityStore: @unchecked Sendable {
         let cutoff = receivedAtMs - Self.keepMs
         s.heartRate = Array(Set(s.heartRate + hr)).filter { $0.endMs > cutoff }.sorted { $0.endMs < $1.endMs }
         s.steps = Array(Set(s.steps + steps)).filter { $0.endMs > cutoff }.sorted { $0.endMs < $1.endMs }
-        s.lastSentAtMs = max(s.lastSentAtMs, t * 1000)
         save(s)
         return steps
     }
@@ -107,12 +106,14 @@ final class GarminActivityStore: @unchecked Sendable {
     }
 
     /// The steps can be read as the person's: live, worn (heart rate within `freshMs`), and a run that has
-    /// covered the whole hour.
+    /// covered the whole hour up to the last reading, where the windows end.
     func stepsUsable(nowMs: Double) -> Bool {
         let covered: Bool = {
             lock.lock()
             defer { lock.unlock() }
-            return load().coveredSinceMs.map { nowMs - $0 >= Self.coverMs } ?? false
+            let s = load()
+            guard let since = s.coveredSinceMs, let end = s.prevCumAtMs else { return false }
+            return end - since >= Self.coverMs
         }()
         return covered && isLive(nowMs: nowMs) && !heartRate(sinceMs: nowMs - Self.freshMs, nowMs: nowMs).isEmpty
     }

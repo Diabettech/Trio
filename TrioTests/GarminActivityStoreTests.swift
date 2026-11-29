@@ -120,4 +120,18 @@ import Testing
         #expect(s.steps(lastMinutes: 60, nowMs: (t0 + 3600 + 900) * 1000) == nil)
         _ = cum
     }
+
+    @Test("The hour is covered up to the last reading, where the windows end, not up to now") func coveredToLastReading() throws {
+        let s = try store()
+        wakes(s, from: t0, minutes: 55, cum0: 0, stepsPerWake: 10) // last reading at t0 + 55 min
+        // at t0 + 60 the run is an hour old, but the 60-minute window to the last reading starts before it
+        #expect(s.steps(lastMinutes: 60, nowMs: (t0 + 3600) * 1000) == nil)
+    }
+
+    @Test("A face clock far ahead does not set the counter's time") func clockAhead() throws {
+        let s = try store()
+        s.ingest(msg(t0, cum: 1000), receivedAtMs: t0 * 1000)
+        #expect(s.ingest(msg(t0 + 7200, cum: 1100), receivedAtMs: (t0 + 60) * 1000)?.isEmpty == true)
+        #expect(s.ingest(msg(t0 + 300, cum: 1400), receivedAtMs: (t0 + 300) * 1000)?.first?.value == 400)
+    }
 }

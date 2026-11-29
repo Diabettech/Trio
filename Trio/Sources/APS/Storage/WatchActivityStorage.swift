@@ -57,10 +57,7 @@ protocol WatchActivityStorage {
     /// End of the newest step bucket received.
     func lastStepUpdate() -> Date?
     func stepCount(since date: Date) -> Int
-    /// Steps in the last `minutes`, or nil when the newest data is older than `maxAge` or a minute in the
-    /// window is missing. Use this, not `stepCount(since:)`, wherever missing data must not read as 0 steps.
-    func stepCount(lastMinutes minutes: Int, now: Date, maxAge: TimeInterval) -> Int?
-    /// 15/30/60 minute step counts, or nil under the same conditions as `stepCount(lastMinutes:now:maxAge:)`.
+    /// 15/30/60 minute step counts, or nil when the newest data is older than `maxAge` or a minute is missing.
     func recentSteps(now: Date, maxAge: TimeInterval) -> WatchRecentSteps?
     /// Steps in the `minutes` before the newest bucket received, not before "now". nil when the newest bucket
     /// is older than `maxAge` or a minute in the window is missing. For consumers (Boost) that must not read
@@ -158,11 +155,6 @@ final class BaseWatchActivityStorage: WatchActivityStorage, Injectable {
 
     func lastStepUpdate() -> Date? {
         processQueue.sync { loadSteps().last?.end }
-    }
-
-    func stepCount(lastMinutes minutes: Int, now: Date, maxAge: TimeInterval) -> Int? {
-        let buckets = processQueue.sync { loadSteps() }
-        return Self.stepCount(in: buckets, lastMinutes: minutes, now: now, maxAge: maxAge)
     }
 
     func recentSteps(now: Date, maxAge: TimeInterval) -> WatchRecentSteps? {

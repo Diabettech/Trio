@@ -5,7 +5,7 @@
 	<key>NSHealthShareUsageDescription</key>
 	<string>Trio reads heart rate and steps on the watch and sends them to Trio on your iPhone for activity-aware dosing, since the iPhone cannot read Health while it is locked.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Trio saves the optional precise-mode workout it runs on the watch to collect minute-by-minute heart rate and steps.</string>
+	<string>Trio runs an optional precise-mode workout on the watch to collect minute-by-minute heart rate and steps. The workout is not saved to Health.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Trio counts steps on the watch and sends them to Trio on your iPhone for activity-aware dosing.</string>
 	<key>UIBackgroundModes</key>
