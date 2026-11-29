@@ -109,9 +109,12 @@ checklist in the global instructions and items 23 to 27 below.
 
 ## Builds and merges
 
-17. A new source file under `Trio/Sources/APS/OpenAPSSwift/Boost/` or `BoostPort/BoostV5Core/` is
-    added to `Trio.xcodeproj/project.pbxproj` (the Boost directory uses explicit file references),
-    and no file carries `import BoostV5Core`, because the core is compiled into the Trio target.
+17. Since upstream's November 2026 move to synchronized folders, Xcode compiles every file under
+    `Trio/`, `TrioTests/`, the watch app folders, `Model/` and `LiveActivity/` without a project
+    entry, so a file there must not be given a file reference in `Trio.xcodeproj/project.pbxproj` (it
+    would be compiled twice; a membership exception, to add it to another target, is fine). A new source file under `BoostPort/BoostV5Core/Sources/` or
+    `GlucoseSmoothing/Sources/`, outside those folders, is added explicitly to the Trio target, and
+    no file carries `import BoostV5Core`, because the core is compiled into the Trio target.
 18. Build success is read from `** BUILD SUCCEEDED **` and xcodebuild's own exit code, never
     through a pipe. Package tests passing is not an app build: a change touching the app target is
     built with the full simulator build before commit, and a commit message says so when it was
@@ -161,6 +164,7 @@ checklist in the global instructions and items 23 to 27 below.
 | AlgorithmPackage stopped compiling after the dev merge (`bdcf8bacd`) | Item 19 |
 | Composed-floor wiring never compiled: missing pbxproj entry, `import BoostV5Core`, argument order, hidden by a piped exit code (`bf4834c8e`) | Items 17 and 18; `ComposedFloorTests` for the gate decision |
 | Auto-config file missing from pbxproj and wrongly imported (`8209f6134`) | Item 17 |
+| Upstream moved the app to synchronized folders (nightscout dev, November 2026); the 29 November sync kept explicit entries only for the 24 BoostV5Core and 3 smoothing sources (`b57796a35`) | Item 17, by hand; the package build compiles the core directory whole, so only the full simulator build (item 18) catches a core file missing from the project |
 | Ported against upstream AAPS rather than the running build: stale v9 hypo model, HR-only sleep detector, a boost window prototyped and reverted (`AUDIT.md`, `9e54a08da`) | Items 11 and 13 |
 | What-if previews mutated persisted Boost state (`71b9c9941`) | Item 7; no test |
 | Sleep detector advanced only on HealthKit callbacks, so night suppression lapsed (`57d8e1777`) | Item 12; no test |
