@@ -8,7 +8,7 @@ extension WatchConfig {
     final class StateModel: BaseStateModel<Provider> {
         @Injected() private var garmin: GarminManager!
         @Injected() private var fetchGlucoseManager: FetchGlucoseManager!
-        @Injected() private var watchActivityStorage: WatchActivityStorage!
+        @Injected() private var watchActivityStorage: WatchActivityStorage! // swiftlint:disable:this implicitly_unwrapped_optional - Swinject @Injected, as every injected property here
 
         @Published var units: GlucoseUnits = .mgdL
         @Published var devices: [IQDevice] = []

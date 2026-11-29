@@ -87,7 +87,7 @@ final class BaseWatchActivityStorage: WatchActivityStorage, Injectable {
         static let restingHeartRate = "monitor/watch-resting-heartrate.json"
     }
 
-    @Injected() private var fileStorage: FileStorage!
+    @Injected() private var fileStorage: FileStorage! // swiftlint:disable:this implicitly_unwrapped_optional - Swinject @Injected, as every injected property here
 
     private let processQueue = DispatchQueue.markedQueue(label: "BaseWatchActivityStorage.processQueue")
     private let updateSubject = PassthroughSubject<Void, Never>()

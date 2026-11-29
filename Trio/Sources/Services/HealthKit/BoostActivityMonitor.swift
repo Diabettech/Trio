@@ -20,7 +20,7 @@ protocol BoostActivityMonitor {
 final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     @Injected() private var healthKitStore: HKHealthStore!
     @Injected() private var storage: FileStorage!
-    @Injected() private var watchActivityStorage: WatchActivityStorage!
+    @Injected() private var watchActivityStorage: WatchActivityStorage! // swiftlint:disable:this implicitly_unwrapped_optional - Swinject @Injected, as every injected property here
 
     /// Watch steps whose newest minute is older than this are unavailable, as a locked iPhone is for
     /// Health. The G7 sensor wakes the watch about every 5 minutes and the newest complete minute is up
