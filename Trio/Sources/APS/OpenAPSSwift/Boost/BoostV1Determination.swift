@@ -128,8 +128,8 @@ enum BoostV1Determination {
         return (closedBy == nil, sleepIn, closedBy)
     }
 
-    /// What closed the Boost gate, named in the order AAPS names it: the night window, night mode or sleep
-    /// (`gateReason`), then a high temp target, then the morning lie-in. Nil when it is open.
+    /// What closed the Boost gate, named in the order AAPS names it: the night window or sleep (`gateReason`),
+    /// then a high temp target, then the morning lie-in. Nil when it is open.
     static func gateClosedBy(gateReason: BoostLimit?, highTt: Bool, sleepIn: Bool) -> BoostLimit? {
         if let gateReason { return gateReason }
         if highTt { return .highTt }

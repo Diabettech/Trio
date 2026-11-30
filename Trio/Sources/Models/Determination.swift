@@ -40,6 +40,10 @@ struct Determination: JSON, Equatable {
     /// What the Boost V1 engine computed that the V6 seam reads; nil outside Boost active mode.
     /// Not part of CodingKeys, so the serialized JSON is unchanged.
     var boostV1: BoostV1Telemetry? = nil
+
+    /// The Boost record of this cycle, set only on the copy uploaded to Nightscout (`suggested.boost`,
+    /// `enacted.boost`, as AAPS writes it). Nil elsewhere, and a nil optional is left out of the JSON.
+    var boost: BoostRecord? = nil
 }
 
 struct Predictions: JSON, Equatable {

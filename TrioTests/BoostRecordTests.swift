@@ -112,7 +112,7 @@ import Testing
     }
 
     @Test("The gate's closed-by reason follows the gate's own order") func gateClosedBy() {
-        #expect(BoostV1Determination.gateClosedBy(gateReason: .nightMode, highTt: true, sleepIn: true) == .nightMode)
+        #expect(BoostV1Determination.gateClosedBy(gateReason: .sleep, highTt: true, sleepIn: true) == .sleep)
         #expect(BoostV1Determination.gateClosedBy(gateReason: .nightWindow, highTt: true, sleepIn: true) == .nightWindow)
         #expect(BoostV1Determination.gateClosedBy(gateReason: nil, highTt: true, sleepIn: true) == .highTt)
         #expect(BoostV1Determination.gateClosedBy(gateReason: nil, highTt: false, sleepIn: true) == .lieIn)
@@ -129,11 +129,10 @@ import Testing
             #expect((reason == nil) == open)
             if window {
                 #expect(reason == .nightWindow)
-            } else if period {
-                #expect(reason == .nightMode)
-            } else if v6, sleeping {
+            } else if period || (v6 && sleeping) {
                 #expect(reason == .sleep)
             }
+            #expect(reason != .nightMode) // night_mode means only that night mode turned the SMB off
         }
     }
 
@@ -154,6 +153,46 @@ import Testing
             BoostRecord
                 .withTrancheHold(.v6Sizing, fromDose: true, trancheRan: true, confirmed: false, heldU: 0.5) == .v6Sizing
         )
+    }
+
+    @Test("A determination carries boost only when the record is set, so stored JSON is unchanged") func determinationJson()
+        throws
+    {
+        var det = try #require(Determination(from: #"{"reason":"x","deliverAt":"2026-11-30T13:53:20.423Z"}"#))
+        #expect(!det.rawJSON.contains("\"boost\""))
+        det.boost = record(smb: 1, v1: 2, state: "COMMITTED", doser: "v6", limit: .v6Sizing)
+        let json = det.rawJSON
+        #expect(json.contains("\"boost\""))
+        #expect(json.contains("\"limitedBy\""))
+        #expect(Determination(from: json)?.boost?.dose.limitedBy == "v6_sizing")
+    }
+
+    @Test("The full settings travel once, then only on change or after a day") func settingsOnce() throws {
+        func clear() {
+            UserDefaults.standard.removeObject(forKey: "boost.ns.settingsHash")
+            UserDefaults.standard.removeObject(forKey: "boost.ns.settingsSentAt")
+        }
+        clear()
+        defer { clear() }
+        let at = Date(timeIntervalSince1970: 1_796_046_800)
+        var r = record(smb: 1, v1: 2, state: "COMMITTED", doser: "v6", limit: .v6Sizing)
+        r.settingsHash = BoostRecord.settingsSnapshot(Preferences()).hash
+        let det = try #require(Determination(from: #"{"reason":"x","deliverAt":"2026-11-30T13:53:20.000Z"}"#))
+        BoostRecordStore.shared.put(r, deliverAt: try #require(det.deliverAt))
+        let first = BoostRecord.forUpload(det, enacted: false, preferences: Preferences(), now: at)
+        #expect(first?.settings != nil)
+        BoostRecord.settingsSent([nil, first], now: at)
+        #expect(BoostRecord.forUpload(det, enacted: false, preferences: Preferences(), now: at)?.settings == nil)
+        let dayLater = BoostRecord.forUpload(det, enacted: false, preferences: Preferences(), now: at.addingTimeInterval(86401))
+        #expect(dayLater?.settings != nil)
+        var changed = Preferences()
+        changed.boostDynIsfVelocity = 50
+        #expect(BoostRecord.forUpload(det, enacted: false, preferences: changed, now: at)?.settings != nil)
+    }
+
+    @Test("A malformed boost record does not stop a determination decoding") func malformedBoost() {
+        let det = Determination(from: #"{"reason":"x","deliverAt":"2026-11-30T13:53:20.000Z","boost":42}"#)
+        #expect(det != nil && det?.boost == nil)
     }
 
     @Test("The settings snapshot holds the Boost settings and its hash changes with them") func settings() {

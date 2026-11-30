@@ -526,6 +526,7 @@ extension Determination: Codable {
         case carbRatio = "CR"
         case received
         case receivedAlt = "recieved"
+        case boost // Boost's Nightscout record; only set on the uploaded copy
     }
 
     init(from decoder: Decoder) throws {
@@ -566,6 +567,7 @@ extension Determination: Codable {
         } else {
             received = nil
         }
+        boost = try? container.decodeIfPresent(BoostRecord.self, forKey: .boost) // never blocks an import
     }
 
     func encode(to encoder: Encoder) throws {
@@ -598,6 +600,7 @@ extension Determination: Codable {
         try container.encodeIfPresent(threshold, forKey: .threshold)
         try container.encodeIfPresent(carbRatio, forKey: .carbRatio)
         try container.encodeIfPresent(received, forKey: .received) // always encode the correct spelling
+        try container.encodeIfPresent(boost, forKey: .boost)
     }
 
     func checkForRequiredFields() throws {

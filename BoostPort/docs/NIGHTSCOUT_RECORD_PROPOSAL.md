@@ -104,7 +104,7 @@ Targets: headline under 160 characters, whole reason under 400. Plain text only,
 
 ### 2. The `boost` object, for review tools
 
-One nested object in the devicestatus beside `suggested` and `enacted`, with the same keys in both apps. Absent values are omitted, not zero. The example uses the 13:53 UTC cycle where Trio uploaded the value; the ISF at target, the limits and the steps are illustrative.
+One nested object inside each uploaded determination, at `openaps.suggested.boost` and, for the enacted cycle, `openaps.enacted.boost`, with the same keys in both apps (agreed with AAPS on 30 November: AAPS writes it in LoopPlugin's `.with { }` block, and a top-level key would need a change to AAPS's devicestatus table). The full settings travel only in `suggested.boost`. Both apps re-upload the last enacted determination until the next enactment, so a tool summing `enacted.boost.dose.deliveredSmbU` deduplicates by `deliverAt`. `gate.closedBy` is `night_window` (the clock), then `sleep` (the night-mode period by HR or steps, or V6 SLEEPING), then `high_tt`, then `lie_in`; `night_mode` is only a `limitedBy` value, night mode turning the SMB off. Absent values are omitted, not zero. The example uses the 13:53 UTC cycle where Trio uploaded the value; the ISF at target, the limits and the steps are illustrative.
 
 ```json
 "boost": {

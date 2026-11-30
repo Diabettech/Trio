@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// One Boost cycle as uploaded to Nightscout at `openaps.boost` (schema 1), with the same keys as Boost in
+/// One Boost cycle as uploaded to Nightscout at `openaps.suggested.boost` and `openaps.enacted.boost` (schema 1), with the same keys as Boost in
 /// AAPS, so a cycle reads the same in either app. The readable summary at the start of the uploaded reason is
 /// built from it. Glucose is stored in mg/dL and converted only for display. Absent values are left out.
 /// Spec: BoostPort/docs/NIGHTSCOUT_RECORD_PROPOSAL.md.
@@ -469,17 +469,13 @@ extension BoostRecord {
     private static let sentHashKey = "boost.ns.settingsHash"
     private static let sentAtKey = "boost.ns.settingsSentAt"
 
-    /// The record to upload beside `suggested`, with the enacted SMB when `enacted` is the same cycle and the
-    /// full settings when they changed or were last sent over a day ago.
-    static func forUpload(
-        suggested: Determination?,
-        enacted: Determination?,
-        preferences: Preferences,
-        now: Date
-    ) -> BoostRecord? {
-        guard var record = BoostRecordStore.shared.record(deliverAt: suggested?.deliverAt) else { return nil }
-        if let enacted, enacted.deliverAt == suggested?.deliverAt, enacted.received == true {
-            record.dose.deliveredSmbU = enacted.units.map { ($0 as NSDecimalNumber).doubleValue } ?? 0
+    /// The record to upload in a determination's `boost`, with the enacted SMB for an enacted determination the
+    /// pump received, and the full settings when they changed or were last sent over a day ago.
+    static func forUpload(_ determination: Determination?, enacted: Bool, preferences: Preferences, now: Date) -> BoostRecord? {
+        guard let determination, var record = BoostRecordStore.shared.record(deliverAt: determination.deliverAt)
+        else { return nil }
+        if enacted, determination.received == true {
+            record.dose.deliveredSmbU = determination.units.map { ($0 as NSDecimalNumber).doubleValue } ?? 0
         }
         let snapshot = settingsSnapshot(preferences)
         let defaults = UserDefaults.standard
@@ -490,9 +486,9 @@ extension BoostRecord {
         return record
     }
 
-    /// Called after a successful upload that carried the settings.
-    static func settingsSent(_ record: BoostRecord?, now: Date) {
-        guard let record, record.settings != nil else { return }
+    /// Called after a successful upload; records the settings as sent if either record carried them.
+    static func settingsSent(_ records: [BoostRecord?], now: Date) {
+        guard let record = records.compactMap({ $0 }).first(where: { $0.settings != nil }) else { return }
         UserDefaults.standard.set(record.settingsHash, forKey: sentHashKey)
         UserDefaults.standard.set(now, forKey: sentAtKey)
     }

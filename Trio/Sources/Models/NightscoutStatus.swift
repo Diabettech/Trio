@@ -17,8 +17,6 @@ struct OpenAPSStatus: JSON {
     let dosingMode: String
     /// The IOB projection whose first value is `iob`.
     var iobForecast: NightscoutIOBForecast? = nil
-    /// The Boost record of the `suggested` cycle (schema in BoostPort/docs/NIGHTSCOUT_RECORD_PROPOSAL.md).
-    var boost: BoostRecord? = nil
 }
 
 /// IOB and insulin activity every five minutes from `iob.time`, for the
