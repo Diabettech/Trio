@@ -165,6 +165,7 @@ enum BoostV1Determination {
         let preMeal = DeterminationGenerator.boostPreMealTarget(
             preferences: preferences,
             profile: profile,
+            trioCustomOrefVariables: trioCustomOrefVariables,
             currentTargetGlucose: (minBg + maxBg) / 2,
             recentLowBg45Min: recentLow45,
             currentTime: currentTime

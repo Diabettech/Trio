@@ -86,7 +86,7 @@ final class SleepStepsWakeResetTests: XCTestCase {
                     hrReadings: [], restingHeartRate: 60, steps15min: 0, nowMinuteOfDay: 120 + 5 * c,
                     nightStartMinute: 22 * 60, nightEndMinute: 7 * 60, preSleepLeadMin: 60,
                     sleepHysteresisMin: 10, wakeHrHysteresisMin: 5, mlMealLikely: nil, nowMs: t0 + Double(5 * c) * minute,
-                    autoBySleep: true, stepsToday: steps
+                    autoBySleep: true, stepsToday: steps, hrFeedPresent: true
                 ),
                 state
             )

@@ -255,7 +255,8 @@ public struct SleepDetectorInputs {
     public var sleepInWindowMin: Int
     /// False when the host has seen no valid HR in `hrFeedLookbackHours`. Without a feed the HR rules
     /// do not apply: sleep can start only from nightStart, on the clock with the step and meal gates
-    /// (AAPS Boost 6.3.3, ecaad5ec6b).
+    /// (AAPS Boost 6.3.3, ecaad5ec6b). Required, with no default: a default of true gave a new caller
+    /// that omitted it the behaviour before that fix (case C17).
     public var hrFeedPresent: Bool
 
     public init(
@@ -277,7 +278,7 @@ public struct SleepDetectorInputs {
         stepsToday: Int = -1,
         sleepInStepsThreshold: Int = 0,
         sleepInWindowMin: Int = 0,
-        hrFeedPresent: Bool = true
+        hrFeedPresent: Bool
     ) {
         self.hrReadings = hrReadings
         self.hrWindowMinutes = hrWindowMinutes

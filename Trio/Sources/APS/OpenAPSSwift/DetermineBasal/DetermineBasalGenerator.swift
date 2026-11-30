@@ -305,6 +305,7 @@ enum DeterminationGenerator {
         let boostPreMeal = boostPreMealTarget(
             preferences: preferences,
             profile: profile,
+            trioCustomOrefVariables: trioCustomOrefVariables,
             currentTargetGlucose: adjustedGlucoseTargets.targetGlucose,
             recentLowBg45Min: boostRecentLowBg45Min ?? .infinity,
             currentTime: currentTime
@@ -742,24 +743,28 @@ enum DeterminationGenerator {
     /// The V6 anticipatory pre-meal target for this cycle (AAPS 7b), lower-only: the target to use
     /// when it applies and is below `currentTargetGlucose`, and a reason note when it was suppressed.
     /// Active mode only; suppressed during exercise, inside the night window, while asleep, under a
-    /// temp target and in the post-rescue window (AAPS a33752c9aa #8).
+    /// temp target or an override target, in the post-rescue window (AAPS a33752c9aa #8) and in the
+    /// post-exercise recovery window (AAPS `inRecovery`). The stores are parameters for the tests.
     static func boostPreMealTarget(
         preferences: Preferences,
         profile: Profile,
+        trioCustomOrefVariables: TrioCustomOrefVariables,
         currentTargetGlucose: Decimal,
         recentLowBg45Min: Double,
-        currentTime: Date
+        currentTime: Date,
+        activityStore: BoostActivityStore = .shared,
+        mealTimeStore: BoostMealTimeStore = .shared
     ) -> (target: Decimal?, note: String?) {
         guard preferences.boostMode == .active,
               preferences.boostV6PreMealEnabled,
-              !BoostActivityStore.shared.flags(now: currentTime).exerciseActive
+              !activityStore.flags(now: currentTime).exerciseActive
         else { return (nil, nil) }
         let offsetMs = Double(TimeZone.current.secondsFromGMT(for: currentTime)) * 1000.0
         let nowMin = Calendar.current.component(.hour, from: currentTime) * 60
             + Calendar.current.component(.minute, from: currentTime)
         let leadMax = Int((preferences.boostV6PreMealLeadMin as NSDecimalNumber).doubleValue)
         let nightWindow = BoostV5Adapter.nightWindowMinutes(preferences)
-        let history = BoostMealTimeStore.shared.historyWithoutNightEvents(
+        let history = mealTimeStore.historyWithoutNightEvents(
             nightStartMin: nightWindow.start, nightEndMin: nightWindow.end, localOffsetMs: offsetMs
         )
         guard MealTimeLearner.preMealWindow(history, nowMin: nowMin, localOffsetMs: offsetMs, leadMaxMin: leadMax) != nil
@@ -768,9 +773,18 @@ enum DeterminationGenerator {
             inNightWindow: BoostGate.inNightWindow(
                 nowMinuteOfDay: nowMin, startMinute: nightWindow.start, endMinute: nightWindow.end
             ),
-            sleepState: BoostActivityStore.shared.sleep(now: currentTime).state,
+            sleepState: activityStore.sleep(now: currentTime).state,
             tempTargetActive: profile.temptargetSet ?? false,
-            postRescueWindow: recentLowBg45Min < SafetyGateConstants.postRescueLowThresholdMgdl
+            // The override-target test used by Profile.profileTarget, without its temp-target clause,
+            // since a temp target blocks on its own.
+            overrideTargetActive: trioCustomOrefVariables.useOverride
+                && trioCustomOrefVariables.overrideTarget != 0 && trioCustomOrefVariables.overrideTarget != 6,
+            postRescueWindow: recentLowBg45Min < SafetyGateConstants.postRescueLowThresholdMgdl,
+            // The recovery window as V1's recovery scale reads it (BoostV1Determination).
+            inPostExerciseRecovery: preferences.boostPostExerciseEnabled
+                && activityStore.snapshot.flatMap(\.recoveryState).map {
+                    currentTime.timeIntervalSince1970 * 1000 < $0.recoveryWindowEndMs
+                } ?? false
         ) {
             return (nil, "V6 pre-meal SUPPRESSED (\(why)); ")
         }

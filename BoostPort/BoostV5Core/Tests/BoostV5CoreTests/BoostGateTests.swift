@@ -130,14 +130,28 @@ final class BoostGateTests: XCTestCase {
     func testPreMealTargetAppliesOnlyOutsideNightAwakeNoTtOutsidePostRescue() {
         XCTAssertNil(
             MealTimeLearner
-                .preMealTargetBlock(inNightWindow: false, sleepState: .awake, tempTargetActive: false, postRescueWindow: false)
+                .preMealTargetBlock(
+                    inNightWindow: false,
+                    sleepState: .awake,
+                    tempTargetActive: false,
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
+                )
         )
     }
 
     func testPreMealTargetBlockedReasons() {
         XCTAssertEqual(
             MealTimeLearner
-                .preMealTargetBlock(inNightWindow: true, sleepState: .awake, tempTargetActive: false, postRescueWindow: false),
+                .preMealTargetBlock(
+                    inNightWindow: true,
+                    sleepState: .awake,
+                    tempTargetActive: false,
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
+                ),
             "night window"
         )
         XCTAssertEqual(
@@ -146,7 +160,9 @@ final class BoostGateTests: XCTestCase {
                     inNightWindow: false,
                     sleepState: .sleeping,
                     tempTargetActive: false,
-                    postRescueWindow: false
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
                 ),
             "asleep"
         )
@@ -156,19 +172,59 @@ final class BoostGateTests: XCTestCase {
                     inNightWindow: false,
                     sleepState: .preSleep,
                     tempTargetActive: false,
-                    postRescueWindow: false
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
                 ),
             "asleep"
         )
         XCTAssertEqual(
             MealTimeLearner
-                .preMealTargetBlock(inNightWindow: false, sleepState: .awake, tempTargetActive: true, postRescueWindow: false),
+                .preMealTargetBlock(
+                    inNightWindow: false,
+                    sleepState: .awake,
+                    tempTargetActive: true,
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
+                ),
             "temp target"
         )
         XCTAssertEqual(
             MealTimeLearner
-                .preMealTargetBlock(inNightWindow: false, sleepState: .awake, tempTargetActive: false, postRescueWindow: true),
+                .preMealTargetBlock(
+                    inNightWindow: false,
+                    sleepState: .awake,
+                    tempTargetActive: false,
+                    overrideTargetActive: false,
+                    postRescueWindow: true,
+                    inPostExerciseRecovery: false
+                ),
             "post-rescue"
+        )
+    }
+
+    // C13 gap 1: AAPS withholds the pre-meal target in the post-exercise recovery window
+    // (OpenAPSBoostPlugin `inRecovery`); Trio checked only exercise.
+    func testPreMealTargetBlockedInPostExerciseRecovery() {
+        XCTAssertEqual(
+            MealTimeLearner.preMealTargetBlock(
+                inNightWindow: false, sleepState: .awake, tempTargetActive: false, overrideTargetActive: false,
+                postRescueWindow: false, inPostExerciseRecovery: true
+            ),
+            "recovery"
+        )
+    }
+
+    // C13 gap 2: a Trio override target is the person's own target, as a temp target is in AAPS, and
+    // was replaced by 72 mg/dL.
+    func testPreMealTargetBlockedUnderAnOverrideTarget() {
+        XCTAssertEqual(
+            MealTimeLearner.preMealTargetBlock(
+                inNightWindow: false, sleepState: .awake, tempTargetActive: false, overrideTargetActive: true,
+                postRescueWindow: false, inPostExerciseRecovery: false
+            ),
+            "override target"
         )
     }
 

@@ -52,7 +52,8 @@ final class SleepStateDetectorTests: XCTestCase {
             autoBySleep: autoBySleep,
             stepsToday: stepsToday,
             sleepInStepsThreshold: sleepInStepsThreshold,
-            sleepInWindowMin: sleepInWindowMin
+            sleepInWindowMin: sleepInWindowMin,
+            hrFeedPresent: true
         )
     }
 
