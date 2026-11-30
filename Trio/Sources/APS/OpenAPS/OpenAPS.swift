@@ -809,6 +809,19 @@ final class OpenAPS {
                 profileSwitchKey: BoostV5Adapter.profileSwitchKey(trioCustomOrefVariables),
                 v1: engineDet.boostV1
             )
+            // The Nightscout record of this cycle (BoostRecord): what decided the dose, set where it is
+            // decided. V1's units and reason are taken before V6 or Boost's own tokens change them.
+            let v1Units = det.units
+            let v1Reason = det.reason
+            var recLimit = BoostLimit.none
+            var recBrake: String?
+            var recLimitU: Double?
+            var recRaises: [BoostRaise] = []
+            var recDoser = boostMode == .active ? "v1" : "oref"
+            var recGateOpen = false
+            var recClosedBy: BoostLimit?
+            var recLieIn = false
+            var recFromDose = false // the limit came from sizing V6's dose, so a tranche hold can replace it
             det.reason += " " + result.reason
             // Set when the confirm tranche ran inside the override block this cycle. A hold left
             // over on any other cycle is dropped after the override chain (AAPS a33752c9aa, #1).
@@ -831,14 +844,18 @@ final class OpenAPS {
                 // (held for one hysteresis period after a boundary exit, a33752c9aa #18), and under a
                 // high temp target unless allowed. The V1 engine evaluated the same gate this cycle
                 // (BoostV1Determination.boostActive); its value is used so the two cannot disagree.
-                let v1Gate = det.boostV1.map { ($0.boostActive, $0.sleepInActive) }
+                let v1Gate = det.boostV1.map { ($0.boostActive, $0.sleepInActive, $0.gateClosedBy) }
                     ?? BoostV1Determination.boostActive(profile: profile, preferences: preferences, clock: clock)
                 let sleepInActive = v1Gate.1
                 let boostActive = v1Gate.0
                 // V1 zero-temped for a low this cycle: leave the cycle to it, so no meal-state SMB
                 // lands on a suspend (AAPS OpenAPSBoostPlugin, Boost 6.3.0, 10c1c01306).
                 let v1LowSuspend = det.reason.contains(BoostV1Engine.lowSuspendTag)
+                recGateOpen = boostActive
+                recLieIn = sleepInActive
+                recClosedBy = v1Gate.2
                 if microBolusAllowed, !asleep, boostActive, !v1LowSuspend {
+                    recDoser = "v6"
                     // Anti-stacking hard gate — faithful port of OpenAPSBoostPlugin.kt:1262. The
                     // rolling-60-min cumulative-SMB cap bounds dose FREQUENCY (per-shot caps don't);
                     // suppress the V6 SMB this cycle once the last hour's SMB volume reaches it.
@@ -993,14 +1010,32 @@ final class OpenAPS {
                     // interval (round 4 soak, 2026-10-22: 1.4 U delivered where V6 sized 0.20 U).
                     if smbUserDisabled {
                         det.units = 0
+                        recLimit = .smbOff
                         det.reason += " V6 suppressed (SMB off: temp target / schedule);"
                     } else if cumulativeCapReached {
                         det.units = 0
+                        recLimit = .cumulative60m
+                        recLimitU = cumulativeCap
                         det
                             .reason +=
                             " V6 suppressed (cumulative SMB cap \(String(format: "%.2f", recentSmb60))U/\(String(format: "%.2f", cumulativeCap))U reached);"
                     } else {
                         det.units = boostDose
+                        recFromDose = true
+                        if postRescueCapped {
+                            recLimit = .postRescue
+                        } else if nonMealCapped {
+                            recLimit = .nonMealCap
+                        } else {
+                            (recLimit, recBrake, recLimitU) = BoostRecord.engineLimit(
+                                state: result.decision.mealHypothesis,
+                                insulinToDeliver: result.decision.insulinToDeliver,
+                                reductions: result.decision.phase3.reductions,
+                                confirmedCapU: (preferences.boostV5ConfirmedCapU as NSDecimalNumber).doubleValue,
+                                committedCapU: (preferences.boostV5CommittedCapU as NSDecimalNumber).doubleValue
+                            )
+                        }
+                        if result.decision.velocityBudgetExempt { recRaises.append(.velocityBudget) }
                         // 2026-07 composed brake-floor breadcrumb (AAPS 730b3dcb2c): when the
                         // toggle is ON, decision.floorWouldAdd carries the uplift the floor
                         // actually APPLIED inside decide(). On a floored cycle the seam caps don't
@@ -1010,6 +1045,7 @@ final class OpenAPS {
                         let floorUplift = preferences.boostV5ComposedFloorActive
                             ? (result.decision.floorWouldAdd ?? 0) : 0
                         if floorUplift > 0 {
+                            recRaises.append(.brakeFloor)
                             det.reason += " brake-floor applied: " +
                                 "\(String(format: "%.3f", result.decision.finalDose - floorUplift))→" +
                                 "\(String(format: "%.3f", result.decision.finalDose)) U;"
@@ -1061,6 +1097,7 @@ final class OpenAPS {
                             } else {
                                 det.rate = primerRate
                                 det.duration = max(det.duration ?? 0, durationMin)
+                                recRaises.append(.primerTemp)
                                 det.reason += " primer=tbr,\(String(format: "%.3f", primerU))U→" +
                                     "\(String(format: "%.3f", (primerRate as NSDecimalNumber).doubleValue))U/h" +
                                     "×\(det.duration ?? durationMin)m;"
@@ -1073,6 +1110,7 @@ final class OpenAPS {
                             // between a primer the loop can unwind and one it cannot.
                             let routeOverridden = preferences.boostV5PrimerTbrFallback
                                 && preferences.boostV5PrimerBolusMode
+                            recRaises.append(.primerBolus)
                             det.reason += " primer=bolus,\(String(format: "%.3f", primerU))U"
                                 + (routeOverridden ? ";primerRoute=bolus-USER-OVERRIDE(recommended=tbr)" : "") + ";"
                         }
@@ -1085,13 +1123,18 @@ final class OpenAPS {
                         det.reason += " primerScale[\(result.decision.primerScaleDebug)];"
                     }
                 } else if asleep {
+                    recLimit = .sleep
                     det.reason += " V6 suppressed (SLEEPING) — base SMB stands;"
                 } else if v1LowSuspend {
+                    recLimit = .lowSuspend
                     det.reason += " V6 override skipped (V1 low suspend);"
                 } else if !boostActive {
+                    recLimit = recClosedBy ?? .nightWindow
                     det.reason += sleepInActive
                         ? " V6 override skipped (Boost inactive: morning lie-in) — base SMB stands;"
                         : " V6 override skipped (Boost inactive: night/sleep period) — base SMB stands;"
+                } else {
+                    recLimit = .smbOff // the only case left: no microbolus allowed
                 }
                 // A tranche hold survives only on cycles where V6 drove the SMB with the tranche on.
                 // Any other cycle (asleep, Boost inactive, no SMB allowed, the cumulative cap, or the
@@ -1118,6 +1161,7 @@ final class OpenAPS {
                     clock: clock
                 )
                 if night.suppress {
+                    if (det.units ?? 0) > 0 { recLimit = .nightMode }
                     det.units = 0
                     det.reason += " nightMode(SMB suppressed)"
                 }
@@ -1132,9 +1176,30 @@ final class OpenAPS {
                    )
                 {
                     det.units = 0
+                    recLimit = .smbInterval
                     det.reason += " SMB \(units)U withheld (still in \(smbInterval) min SMB interval);"
                 }
+                recLimit = BoostRecord.withTrancheHold(
+                    recLimit, fromDose: recFromDose, trancheRan: trancheRan,
+                    confirmed: result.decision.mealHypothesis == .confirmed, heldU: Self.confirmTranche.heldU
+                )
+                // V1's figure is no longer the dose when V6 replaced it; say so where it is stated.
+                if recDoser == "v6", let range = det.reason.range(of: "Microbolusing ") {
+                    det.reason.replaceSubrange(range, with: "Standard dose ")
+                }
             }
+            BoostRecordStore.shared.put(
+                Self.boostRecord(
+                    det: det, v1Units: v1Units, v1Reason: v1Reason, result: result, mode: boostMode,
+                    glucoseStatus: glucoseStatus, glucose: glucose, profile: profile, preferences: preferences,
+                    trioCustomOrefVariables: trioCustomOrefVariables, recentSmb60: recentSmb60, clock: clock,
+                    dose: (recDoser, recLimit, recBrake, recLimitU, recRaises),
+                    gate: (recGateOpen, recClosedBy, recLieIn),
+                    heldU: Self.confirmTranche.heldU,
+                    announced: BoostV5Adapter.manualBolusWithinWindow(pumpHistory, clock: clock) || meal.mealCOB > 0
+                ),
+                deliverAt: det.deliverAt ?? clock
+            )
             rawDetermination = det
         }
 

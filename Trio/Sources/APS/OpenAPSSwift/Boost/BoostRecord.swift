@@ -1,0 +1,510 @@
+import CryptoKit
+import Foundation
+
+/// One Boost cycle as uploaded to Nightscout at `openaps.boost` (schema 1), with the same keys as Boost in
+/// AAPS, so a cycle reads the same in either app. The readable summary at the start of the uploaded reason is
+/// built from it. Glucose is stored in mg/dL and converted only for display. Absent values are left out.
+/// Spec: BoostPort/docs/NIGHTSCOUT_RECORD_PROPOSAL.md.
+struct BoostRecord: JSON, Equatable {
+    var schema = 1
+    var app = "trio"
+    var version: String
+    var mode: String
+    var dose: Dose
+    var meal: Meal?
+    var gate: Gate
+    var glucose: Glucose
+    var isf: Isf
+    var limits: Limits
+    var ml: Ml?
+    var steps: Steps?
+    var settingsHash: String?
+    /// The full Boost settings, sent once a day and whenever the hash changes; set by the uploader.
+    var settings: [String: AnyCodableValue]?
+    var debug: String
+
+    struct Dose: JSON, Equatable {
+        var proposedSmbU: Double
+        var deliveredSmbU: Double?
+        var v1SmbU: Double?
+        var v6SmbU: Double?
+        var tempRateUh: Double?
+        var tempMin: Double?
+        var doser: String
+        var limitedBy: String
+        var limitU: Double?
+        var brake: String?
+        var raisedBy: [String]
+        var heldU: Double?
+    }
+
+    struct Meal: JSON, Equatable {
+        var state: String
+        var score: Double
+        var ageCycles: Int
+        var announced: Bool
+    }
+
+    struct Gate: JSON, Equatable {
+        var open: Bool
+        var closedBy: String?
+        var sleepState: String?
+        var lieIn: Bool
+        var postRescue: Bool
+    }
+
+    struct Glucose: JSON, Equatable {
+        var bg: Double?
+        var delta: Double?
+        var eventual: Double?
+        var iobU: Double?
+        var cobG: Double?
+    }
+
+    struct Isf: JSON, Equatable {
+        var profile: Double?
+        var current: Double?
+        var dosing: Double?
+        var useTdd: Bool
+        var tdd: Double?
+        var velocityPct: Double
+        var autosens: Double?
+        var activityPct: Double
+    }
+
+    struct Limits: JSON, Equatable {
+        var maxIobU: Double
+        var boostMaxIobU: Double?
+        var committedCapU: Double
+        var confirmedCapU: Double
+        var smb60mU: Double
+        var cumulativeCapU: Double
+    }
+
+    struct Ml: JSON, Equatable {
+        var hypoRisk: Double?
+        var mealLikely: Double?
+    }
+
+    struct Steps: JSON, Equatable {
+        var available: Bool?
+        var last60: Int?
+    }
+}
+
+/// The limits that can decide a dose, shared with AAPS. Raw values are the uploaded strings.
+enum BoostLimit: String, CaseIterable {
+    case none
+    case v6Sizing = "v6_sizing"
+    case nonMealCap = "non_meal_cap"
+    case committedCap = "committed_cap"
+    case confirmedCap = "confirmed_cap"
+    case postRescue = "post_rescue"
+    case maxIobHeadroom = "max_iob_headroom"
+    case cumulative60m = "cumulative_60m"
+    case trancheHold = "tranche_hold"
+    case lowSuspend = "low_suspend"
+    case predictedLow = "predicted_low"
+    case v6Brake = "v6_brake"
+    case sleep
+    case nightWindow = "night_window"
+    case lieIn = "lie_in"
+    case highTt = "high_tt"
+    case smbOff = "smb_off"
+    case nightMode = "night_mode"
+    case smbInterval = "smb_interval"
+
+    /// Words for the headline.
+    func words(limitU: Double?) -> String {
+        let u = limitU.map { " of " + BoostRecordText.units($0) + " U" } ?? ""
+        switch self {
+        case .none: return "The full calculated amount"
+        case .v6Sizing: return "Boost's meal sizing"
+        case .nonMealCap: return "No more than the standard dose until a meal is confirmed"
+        case .committedCap,
+             .confirmedCap: return "The meal-dose limit\(u)"
+        case .postRescue: return "Held back after a recent low"
+        case .maxIobHeadroom: return "Insulin on board at Boost's limit\(u)"
+        case .cumulative60m: return "The hourly SMB limit\(u) reached"
+        case .trancheHold: return "Part held for 10 minutes to see if the rise continues"
+        case .lowSuspend,
+             .predictedLow: return "Low predicted"
+        case .v6Brake: return "Boost's brakes"
+        case .lieIn,
+             .nightWindow,
+             .sleep: return "Night or sleep rules"
+        case .highTt: return "A high temp target has switched Boost off"
+        case .smbOff: return "Microboluses are off"
+        case .nightMode: return "Night mode"
+        case .smbInterval: return "Too soon after the last bolus"
+        }
+    }
+
+    /// Limits that a reader should see under Safety.
+    var isSafety: Bool {
+        switch self {
+        case .committedCap,
+             .confirmedCap,
+             .none,
+             .v6Sizing: return false
+        default: return true
+        }
+    }
+}
+
+/// What can raise a dose above what it would otherwise be, shared with AAPS.
+enum BoostRaise: String {
+    case inactivity
+    case brakeFloor = "brake_floor"
+    case velocityBudget = "velocity_budget"
+    case primerBolus = "primer_bolus"
+    case primerTemp = "primer_temp"
+
+    func words(activityPct: Double) -> String {
+        switch self {
+        case .inactivity: return "Raised to \(Int(activityPct.rounded()))% for low activity"
+        case .brakeFloor: return "The brake floor raised it"
+        case .velocityBudget: return "The high-glucose hold raised it"
+        case .primerBolus,
+             .primerTemp: return "Includes the early meal primer"
+        }
+    }
+}
+
+enum BoostRecordText {
+    static func units(_ u: Double) -> String { String(format: "%.2f", u) }
+}
+
+extension BoostRecord {
+    /// The phase in words, from V6's state, or night rules when V1 doses because V6 stood aside.
+    static func phaseWords(state: String?, doser: String) -> String {
+        if doser == "v1", state != nil { return "Night or sleep rules (standard dosing)" }
+        switch state {
+        case "IDLE": return "No meal seen"
+        case "OBSERVING": return "Watching a rise"
+        case "CONFIRMED": return "Meal confirmed"
+        case "COMMITTED": return "Meal under way"
+        case "RECOVERING": return "After the meal"
+        default: return "Standard dosing"
+        }
+    }
+
+    /// Which limit decided V6's dose inside the engine, in the order the limits are applied, last binding
+    /// first: a hard gate, the spike cap, the soft brakes, the IOB headroom clamp, then the state cap.
+    static func engineLimit(
+        state: MealHypothesis,
+        insulinToDeliver: Double,
+        reductions r: GateReductions,
+        confirmedCapU: Double,
+        committedCapU: Double
+    ) -> (limit: BoostLimit, brake: String?, limitU: Double?) {
+        if let gate = r.hardGateFired {
+            return gate == "min_guard_bg" ? (.predictedLow, nil, nil) : (.v6Brake, "hard_gate:\(gate)", nil)
+        }
+        if r.dynamicSpikeCapped { return (.v6Brake, "spike_cap", nil) }
+        let brakes = [
+            ("iob_headroom", r.iobHeadroomBrake),
+            ("post_action_risk", r.postActionRiskCheck),
+            ("deceleration", r.decelerationBrake),
+            ("sensor_quality", r.sensorQualityCheck)
+        ].filter { $0.1 < 1.0 }.map(\.0)
+        if !brakes.isEmpty { return (.v6Brake, brakes.joined(separator: ","), nil) }
+        if r.maxIobClampApplied { return (.maxIobHeadroom, nil, nil) }
+        switch state {
+        case .confirmed where insulinToDeliver >= confirmedCapU - 1E-9:
+            return (.confirmedCap, nil, confirmedCapU)
+        case .committed where insulinToDeliver >= committedCapU - 1E-9,
+             .recovering where insulinToDeliver >= committedCapU - 1E-9:
+            return (.committedCap, nil, committedCapU)
+        default:
+            return (.v6Sizing, nil, nil)
+        }
+    }
+
+    /// A confirm tranche that held part of the dose names the hold, but only over a limit from sizing V6's
+    /// dose; SMB off, the hourly limit, night mode and the SMB interval stay named, since they decided it.
+    static func withTrancheHold(_ limit: BoostLimit, fromDose: Bool, trancheRan: Bool, confirmed: Bool, heldU: Double)
+        -> BoostLimit
+    {
+        guard fromDose, trancheRan, confirmed, heldU > 0, limit != .nightMode, limit != .smbInterval else { return limit }
+        return .trancheHold
+    }
+
+    /// The readable reason that leads the uploaded reason. `delivered` says whether `smbU` was given
+    /// (an enacted determination) or only proposed. Glucose is shown in `mmol` when true.
+    func summary(delivered: Bool, mmol: Bool) -> String {
+        func g(_ mgdl: Double?) -> String {
+            guard let mgdl else { return "-" }
+            return mmol ? String(format: "%.1f", mgdl / 18.0182) : String(Int(mgdl.rounded()))
+        }
+        // ISF to one decimal, as AAPS shows it.
+        func sens(_ mgdl: Double?) -> String {
+            guard let mgdl else { return "-" }
+            return String(format: "%.1f", mmol ? mgdl / 18.0182 : mgdl)
+        }
+        let verb = delivered ? "Gave" : "Proposes"
+        let limit = BoostLimit(rawValue: dose.limitedBy) ?? .none
+        let phase = BoostRecord.phaseWords(state: meal?.state, doser: dose.doser)
+        var why = limit.words(limitU: dose.limitU)
+        if dose.doser == "v6", let v1 = dose.v1SmbU, abs(v1 - dose.proposedSmbU) >= 0.01 {
+            why += " (standard dose would be \(BoostRecordText.units(v1)) U)"
+        }
+        let raises = dose.raisedBy.compactMap(BoostRaise.init(rawValue:)).map { $0.words(activityPct: isf.activityPct) }
+        var temp = ""
+        if let rate = dose.tempRateUh {
+            let minutes = Int((dose.tempMin ?? 0).rounded())
+            temp = " + \(String(format: "%.2f", rate)) U/h for \(minutes) min"
+        }
+
+        var headline: String
+        if dose.proposedSmbU > 0 {
+            headline = "\(verb) \(BoostRecordText.units(dose.proposedSmbU)) U now\(temp). \(phase). \(why)."
+        } else if limit == .lowSuspend || limit == .predictedLow, (dose.tempRateUh ?? 1) == 0 {
+            headline = "Stopped insulin: low predicted."
+        } else {
+            headline = "No extra insulin\(temp): \(why.prefix(1).lowercased() + why.dropFirst()). \(phase)."
+        }
+        if !raises.isEmpty { headline += " " + raises.joined(separator: ". ") + "." }
+
+        let arrow: String = {
+            guard let d = glucose.delta else { return "" }
+            // Shared with AAPS, mg/dL per 5 min.
+            if d > 5 { return " ↑" }
+            if d > 2 { return " ↗" }
+            if d >= -2 { return " →" }
+            return d >= -5 ? " ↘" : " ↓"
+        }()
+        var delta = ""
+        if let d = glucose.delta {
+            let shown = mmol ? String(format: "%+.1f", d / 18.0182) : String(format: "%+.0f", d)
+            delta = " \(shown)/5min"
+        }
+        let iob: String = glucose.iobU.map { String(format: "%.1f", $0) } ?? "-"
+        let cob: String = glucose.cobG.map { String(Int($0.rounded())) } ?? "-"
+        let dosing: String = isf.dosing.map { ", dosing ISF \(sens($0))" } ?? ""
+        let phaseLower = phase.prefix(1).lowercased() + phase.dropFirst()
+        let safety = limit.isSafety ? limit.words(limitU: dose.limitU) : "nothing held"
+        let parts: [String] = [
+            headline,
+            "Glucose: \(g(glucose.bg))\(arrow)\(delta), heading to \(g(glucose.eventual))",
+            "Insulin: IOB \(iob) U, COB \(cob) g",
+            "Sensitivity: ISF \(sens(isf.current)) (profile \(sens(isf.profile)))\(dosing)",
+            "Boost: \(phaseLower), gate \(gate.open ? "open" : "closed")",
+            "Safety: \(safety)"
+        ]
+        return parts.joined(separator: " | ")
+    }
+
+    /// The Boost settings as uploaded: every stored preference named `boost…`, plus the general limits Boost
+    /// reads, with a hash of them so each cycle can name the settings it ran under.
+    static func settingsSnapshot(_ preferences: Preferences) -> (values: [String: AnyCodableValue], hash: String) {
+        // Encoded names, as Preferences stores them.
+        let general: Set = ["max_iob", "maxSMBBasalMinutes", "maxUAMSMBBasalMinutes", "enableSMB_always", "SMBInterval"]
+        guard let data = try? JSONEncoder().encode(preferences),
+              let all = try? JSONDecoder().decode([String: AnyCodableValue].self, from: data)
+        else { return ([:], "") }
+        let values = all.filter { $0.key.hasPrefix("boost") || general.contains($0.key) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let canonical = (try? encoder.encode(values)) ?? Data()
+        let hash = SHA256.hash(data: canonical).prefix(8).map { String(format: "%02x", $0) }.joined()
+        return (values, hash)
+    }
+}
+
+/// A JSON scalar or container, to carry the settings snapshot without naming every key.
+enum AnyCodableValue: Codable, Equatable {
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+    case array([AnyCodableValue])
+    case object([String: AnyCodableValue])
+    case null
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let v = try? c.decode(Bool.self) { self = .bool(v) }
+        else if let v = try? c.decode(Double.self) { self = .number(v) }
+        else if let v = try? c.decode(String.self) { self = .string(v) }
+        else if let v = try? c.decode([AnyCodableValue].self) { self = .array(v) }
+        else { self = .object(try c.decode([String: AnyCodableValue].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case let .bool(v): try c.encode(v)
+        case let .number(v): try c.encode(v)
+        case let .string(v): try c.encode(v)
+        case let .array(v): try c.encode(v)
+        case let .object(v): try c.encode(v)
+        case .null: try c.encodeNil()
+        }
+    }
+}
+
+/// The records of recent cycles, keyed by the determination's `deliverAt` (Core Data gives a stored
+/// determination a new id, but keeps `deliverAt`), so the uploader can attach each cycle's record.
+/// shortcut: in memory only, so a restart between a cycle and its upload sends that cycle without a record;
+/// persist it if that proves common.
+final class BoostRecordStore {
+    static let shared = BoostRecordStore()
+    private let lock = NSLock()
+    private var records: [Int64: BoostRecord] = [:]
+
+    private static func key(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+
+    func put(_ record: BoostRecord, deliverAt: Date) {
+        lock.lock()
+        defer { lock.unlock() }
+        records[Self.key(deliverAt)] = record
+        if records.count > 24, let oldest = records.keys.min() { records[oldest] = nil }
+    }
+
+    func record(deliverAt: Date?) -> BoostRecord? {
+        guard let deliverAt else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return records[Self.key(deliverAt)]
+    }
+}
+
+extension OpenAPS {
+    private static func dbl(_ d: Decimal) -> Double { (d as NSDecimalNumber).doubleValue }
+
+    /// The cycle's record from what the seam decided. `v1Reason` is the reason before Boost's own tokens,
+    /// which become `debug`.
+    static func boostRecord(
+        det: Determination,
+        v1Units: Decimal?,
+        v1Reason: String,
+        result: BoostV5Adapter.Result,
+        mode: BoostMode,
+        glucoseStatus: GlucoseStatus,
+        glucose: [BloodGlucose],
+        profile: Profile,
+        preferences: Preferences,
+        trioCustomOrefVariables: TrioCustomOrefVariables,
+        recentSmb60: Double,
+        clock: Date,
+        dose d: (doser: String, limit: BoostLimit, brake: String?, limitU: Double?, raises: [BoostRaise]),
+        gate g: (open: Bool, closedBy: BoostLimit?, lieIn: Bool),
+        heldU: Double,
+        announced: Bool
+    ) -> BoostRecord {
+        let decision = result.decision
+        let snap = BoostActivityStore.shared.snapshot.flatMap { clock.timeIntervalSince($0.updatedAt) <= 1800 ? $0 : nil }
+        let activityPct = mode == .active ? (snap?.profilePercent ?? 100) : 100
+        var raises = d.raises.map(\.rawValue)
+        if activityPct > 100 { raises.insert(BoostRaise.inactivity.rawValue, at: 0) }
+        // The dosing ISF is stated only in V1's reason ("Dosing sensitivity: 40.23 …").
+        let dosingIsf = v1Reason.range(of: #"Dosing sensitivity: (-?[0-9.]+)"#, options: .regularExpression)
+            .flatMap { Double(v1Reason[$0].split(separator: " ").last ?? "") }
+        let useTdd = preferences.boostUseTdd
+        return BoostRecord(
+            version: BoostVersion.synced,
+            mode: mode.rawValue,
+            dose: .init(
+                proposedSmbU: dbl(det.units ?? 0),
+                v1SmbU: mode == .active ? v1Units.map(dbl) : nil,
+                v6SmbU: decision.finalDose,
+                tempRateUh: det.rate.map(dbl),
+                tempMin: det.duration.map(dbl),
+                doser: d.doser,
+                limitedBy: d.limit.rawValue,
+                limitU: d.limitU,
+                brake: d.brake,
+                raisedBy: raises,
+                heldU: heldU > 0 ? heldU : nil
+            ),
+            meal: .init(
+                state: decision.mealHypothesis.rawValue,
+                score: decision.score,
+                ageCycles: decision.mealHypothesisAge,
+                announced: announced
+            ),
+            gate: .init(
+                open: mode == .active ? g.open : true,
+                closedBy: g.closedBy?.rawValue,
+                sleepState: BoostActivityStore.shared.sleep(now: clock).state.rawValue,
+                lieIn: g.lieIn,
+                postRescue: BoostV5Adapter.recentLowBg45Min(glucose, now: clock)
+                    < SafetyGateConstants.postRescueLowThresholdMgdl
+            ),
+            glucose: .init(
+                bg: det.bg.map(dbl) ?? dbl(glucoseStatus.glucose),
+                delta: dbl(glucoseStatus.delta),
+                eventual: det.eventualBG.map(Double.init),
+                iobU: det.iob.map(dbl),
+                cobG: det.cob.map(dbl)
+            ),
+            isf: .init(
+                profile: dbl(profile.sens ?? profile.sensitivityFor(time: clock)),
+                current: det.isf.map(dbl),
+                dosing: dosingIsf,
+                useTdd: useTdd,
+                tdd: useTdd ? dbl(trioCustomOrefVariables.tdd(profile: profile)) : nil,
+                velocityPct: BoostISF.effectiveVelocity(preferences) * 100,
+                autosens: det.sensitivityRatio.map(dbl),
+                activityPct: activityPct
+            ),
+            limits: .init(
+                maxIobU: dbl(profile.maxIob),
+                boostMaxIobU: det.boostV1?.v6MaxIob,
+                committedCapU: dbl(preferences.boostV5CommittedCapU),
+                confirmedCapU: dbl(preferences.boostV5ConfirmedCapU),
+                smb60mU: recentSmb60,
+                cumulativeCapU: dbl(preferences.boostCumulativeSmbCap60Min)
+            ),
+            ml: det.boostV1.map { .init(hypoRisk: $0.mlHypoRisk, mealLikely: $0.mlMealLikely) },
+            steps: snap.map { .init(available: $0.stepsAvailable, last60: $0.steps60min.map { Int($0) }) },
+            settingsHash: BoostRecord.settingsSnapshot(preferences).hash,
+            debug: String(det.reason.dropFirst(v1Reason.count)).trimmingCharacters(in: .whitespaces)
+        )
+    }
+}
+
+extension BoostRecord {
+    private static let sentHashKey = "boost.ns.settingsHash"
+    private static let sentAtKey = "boost.ns.settingsSentAt"
+
+    /// The record to upload beside `suggested`, with the enacted SMB when `enacted` is the same cycle and the
+    /// full settings when they changed or were last sent over a day ago.
+    static func forUpload(
+        suggested: Determination?,
+        enacted: Determination?,
+        preferences: Preferences,
+        now: Date
+    ) -> BoostRecord? {
+        guard var record = BoostRecordStore.shared.record(deliverAt: suggested?.deliverAt) else { return nil }
+        if let enacted, enacted.deliverAt == suggested?.deliverAt, enacted.received == true {
+            record.dose.deliveredSmbU = enacted.units.map { ($0 as NSDecimalNumber).doubleValue } ?? 0
+        }
+        let snapshot = settingsSnapshot(preferences)
+        let defaults = UserDefaults.standard
+        let sentAt = defaults.object(forKey: sentAtKey) as? Date ?? .distantPast
+        if defaults.string(forKey: sentHashKey) != snapshot.hash || now.timeIntervalSince(sentAt) > 86400 {
+            record.settings = snapshot.values
+        }
+        return record
+    }
+
+    /// Called after a successful upload that carried the settings.
+    static func settingsSent(_ record: BoostRecord?, now: Date) {
+        guard let record, record.settings != nil else { return }
+        UserDefaults.standard.set(record.settingsHash, forKey: sentHashKey)
+        UserDefaults.standard.set(now, forKey: sentAtKey)
+    }
+
+    /// The reason with this cycle's readable summary in front of it, once.
+    static func withSummary(_ determination: Determination?, delivered: Bool, mmol: Bool) -> Determination? {
+        guard var determination, let record = BoostRecordStore.shared.record(deliverAt: determination.deliverAt),
+              !determination.reason.contains(summarySeparator) else { return determination }
+        determination.reason = record.summary(delivered: delivered, mmol: mmol) + summarySeparator + determination.reason
+        return determination
+    }
+
+    /// Between the readable summary and the algorithm's own reason.
+    static let summarySeparator = " || "
+}

@@ -1,0 +1,148 @@
+import Foundation
+import Testing
+@testable import Trio
+
+/// The Nightscout record of a Boost cycle: which limit is named as deciding V6's dose, and the readable
+/// summary built from the record (BoostPort/docs/NIGHTSCOUT_RECORD_PROPOSAL.md).
+@Suite("BoostRecordTests") struct BoostRecordTests {
+    private func limit(_ state: MealHypothesis, _ insulin: Double, _ r: GateReductions = GateReductions())
+        -> (BoostLimit, String?, Double?)
+    {
+        let l = BoostRecord.engineLimit(
+            state: state, insulinToDeliver: insulin, reductions: r, confirmedCapU: 2.5, committedCapU: 1.0
+        )
+        return (l.limit, l.brake, l.limitU)
+    }
+
+    @Test("A COMMITTED dose at the committed cap names the cap and its value") func committedCap() {
+        #expect(limit(.committed, 1.0) == (.committedCap, nil, 1.0))
+        #expect(limit(.committed, 0.6) == (.v6Sizing, nil, nil))
+        #expect(limit(.confirmed, 2.5) == (.confirmedCap, nil, 2.5))
+    }
+
+    @Test("A later limit wins over an earlier one, in the order the engine applies them") func order() {
+        var r = GateReductions(maxIobClampApplied: true, iobHeadroomBrake: 0.6)
+        #expect(limit(.committed, 1.0, r) == (.v6Brake, "iob_headroom", nil))
+        r = GateReductions(maxIobClampApplied: true)
+        #expect(limit(.committed, 1.0, r) == (.maxIobHeadroom, nil, nil))
+        r = GateReductions(iobHeadroomBrake: 0.6, dynamicSpikeCapped: true)
+        #expect(limit(.idle, 0.5, r) == (.v6Brake, "spike_cap", nil))
+        #expect(limit(.idle, 0.5, GateReductions(hardGateFired: "min_guard_bg")) == (.predictedLow, nil, nil))
+        r = GateReductions(postActionRiskCheck: 0.5, decelerationBrake: 0.8, sensorQualityCheck: 0.5)
+        #expect(limit(.idle, 0.5, r) == (.v6Brake, "post_action_risk,deceleration,sensor_quality", nil))
+        #expect(limit(.idle, 0.5, GateReductions(hardGateFired: "max_delta")) == (.v6Brake, "hard_gate:max_delta", nil))
+    }
+
+    private func record(
+        smb: Double, v1: Double?, state: String, doser: String, limit: BoostLimit, limitU: Double? = nil,
+        raises: [String] = [], activityPct: Double = 100
+    ) -> BoostRecord {
+        BoostRecord(
+            version: "6.3.3", mode: "active",
+            dose: .init(
+                proposedSmbU: smb, v1SmbU: v1, v6SmbU: smb, tempRateUh: 3.5, tempMin: 30, doser: doser,
+                limitedBy: limit.rawValue, limitU: limitU, raisedBy: raises
+            ),
+            meal: .init(state: state, score: 0.86, ageCycles: 5, announced: true),
+            gate: .init(open: true, lieIn: false, postRescue: false),
+            glucose: .init(bg: 195, delta: 15, eventual: 331, iobU: 5.126, cobG: 80.7),
+            isf: .init(
+                profile: 60, current: 42.4, dosing: 40.23, useTdd: true, tdd: 43.25, velocityPct: 100,
+                autosens: 1, activityPct: activityPct
+            ),
+            limits: .init(maxIobU: 8, committedCapU: 1, confirmedCapU: 2.5, smb60mU: 2.25, cumulativeCapU: 10),
+            debug: "boostV5[active]: state=COMMITTED"
+        )
+    }
+
+    @Test("The summary leads with what was given, the phase and V1's figure, as in user R's 13:53 cycle") func summaryR() {
+        let s = record(smb: 1.0, v1: 2.0, state: "COMMITTED", doser: "v6", limit: .committedCap, limitU: 1.0)
+            .summary(delivered: true, mmol: false)
+        #expect(s.hasPrefix(
+            "Gave 1.00 U now + 3.50 U/h for 30 min. Meal under way. The meal-dose limit of 1.00 U (standard dose would be 2.00 U)."
+        ))
+        #expect(s.contains("| Glucose: 195 ↑ +15/5min, heading to 331 |"))
+        #expect(s.contains("| Insulin: IOB 5.1 U, COB 81 g |"))
+        #expect(s.contains("| Sensitivity: ISF 42.4 (profile 60.0), dosing ISF 40.2 |"))
+        #expect(s.hasSuffix("| Safety: nothing held"))
+        #expect(!s.contains(";")) // injectTDD splits the uploaded reason at its first semicolon
+    }
+
+    @Test("Proposed, mmol/L, a safety limit and a raise read as such") func summaryVariants() {
+        let s = record(
+            smb: 0.05, v1: 0.4, state: "OBSERVING", doser: "v6", limit: .postRescue,
+            raises: ["inactivity"], activityPct: 130
+        ).summary(delivered: false, mmol: true)
+        #expect(s.hasPrefix("Proposes 0.05 U now"))
+        #expect(
+            s
+                .contains(
+                    "Watching a rise. Held back after a recent low (standard dose would be 0.40 U). Raised to 130% for low activity."
+                )
+        )
+        #expect(s.contains("Glucose: 10.8 ↑ +0.8/5min, heading to 18.4"))
+        #expect(s.hasSuffix("Safety: Held back after a recent low"))
+    }
+
+    @Test("The arrow uses the thresholds shared with AAPS") func arrows() {
+        func arrow(_ delta: Double) -> String {
+            var r = record(smb: 0, v1: nil, state: "IDLE", doser: "v6", limit: .v6Sizing)
+            r.glucose.delta = delta
+            let s = r.summary(delivered: true, mmol: false)
+            guard let range = s.range(of: "Glucose: 195 ") else { return "" }
+            return String(s[range.upperBound...].prefix(1))
+        }
+        #expect([6, 5, 3, 2, -2, -3, -5, -6].map(arrow) == ["↑", "↗", "↗", "→", "→", "↘", "↘", "↓"])
+    }
+
+    @Test("No SMB says why, and V1 dosing at night is not called a meal phase") func summaryNoSmb() {
+        let s = record(smb: 0, v1: 0.3, state: "IDLE", doser: "v1", limit: .nightMode)
+            .summary(delivered: true, mmol: false)
+        #expect(s.hasPrefix("No extra insulin + 3.50 U/h for 30 min: night mode. Night or sleep rules (standard dosing)."))
+        #expect(!s.contains("standard dose would be"))
+    }
+
+    @Test("The store finds a record by deliverAt to the millisecond and keeps the newest 24") func store() {
+        let store = BoostRecordStore()
+        let t0 = Date(timeIntervalSince1970: 1_796_046_800.123)
+        let r = record(smb: 1, v1: 2, state: "COMMITTED", doser: "v6", limit: .v6Sizing)
+        for i in 0 ..< 30 { store.put(r, deliverAt: t0.addingTimeInterval(Double(i) * 300)) }
+        #expect(store.record(deliverAt: t0) == nil)
+        #expect(store.record(deliverAt: t0.addingTimeInterval(29 * 300 + 0.0001)) == r)
+    }
+
+    @Test("The gate's closed-by reason follows the gate's own order") func gateClosedBy() {
+        #expect(BoostV1Determination.gateClosedBy(gateOpen: false, highTt: true, sleepIn: true) == .nightWindow)
+        #expect(BoostV1Determination.gateClosedBy(gateOpen: true, highTt: true, sleepIn: true) == .highTt)
+        #expect(BoostV1Determination.gateClosedBy(gateOpen: true, highTt: false, sleepIn: true) == .lieIn)
+        #expect(BoostV1Determination.gateClosedBy(gateOpen: true, highTt: false, sleepIn: false) == nil)
+    }
+
+    @Test("A tranche hold replaces only a limit from sizing V6's dose") func trancheHold() {
+        func hold(_ limit: BoostLimit, fromDose: Bool = true) -> BoostLimit {
+            BoostRecord.withTrancheHold(limit, fromDose: fromDose, trancheRan: true, confirmed: true, heldU: 0.5)
+        }
+        #expect(hold(.confirmedCap) == .trancheHold)
+        #expect(hold(.smbOff, fromDose: false) == .smbOff) // SMB off by a temp target: the hold did not decide it
+        #expect(hold(.nightMode) == .nightMode)
+        #expect(hold(.smbInterval) == .smbInterval)
+        #expect(BoostRecord.withTrancheHold(.v6Sizing, fromDose: true, trancheRan: true, confirmed: true, heldU: 0) == .v6Sizing)
+        #expect(
+            BoostRecord
+                .withTrancheHold(.v6Sizing, fromDose: true, trancheRan: false, confirmed: true, heldU: 0.5) == .v6Sizing
+        )
+        #expect(
+            BoostRecord
+                .withTrancheHold(.v6Sizing, fromDose: true, trancheRan: true, confirmed: false, heldU: 0.5) == .v6Sizing
+        )
+    }
+
+    @Test("The settings snapshot holds the Boost settings and its hash changes with them") func settings() {
+        var p = Preferences()
+        let a = BoostRecord.settingsSnapshot(p)
+        #expect(a.values["boostMode"] != nil && a.values["max_iob"] != nil && a.values["useNewFormula"] == nil)
+        #expect(a.hash.count == 16)
+        p.boostDynIsfVelocity = 50
+        #expect(BoostRecord.settingsSnapshot(p).hash != a.hash)
+    }
+}

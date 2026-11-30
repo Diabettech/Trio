@@ -41,6 +41,7 @@ struct BoostV1Telemetry: Equatable {
     var recentLowBg: Double
     var boostActive: Bool
     var sleepInActive: Bool
+    var gateClosedBy: BoostLimit?
     var cumulativeCapReached: Bool
     var recentSmbVolume60Min: Double
     var timeSinceLastSmbMin: Double
@@ -115,15 +116,24 @@ enum BoostV1Determination {
         profile: Profile,
         preferences: Preferences,
         clock: Date
-    ) -> (active: Bool, sleepIn: Bool) {
-        var active = BoostV5Adapter.boostGateOpen(preferences: preferences, clock: clock)
-        if active, profile.temptargetSet ?? false, !preferences.boostAllowWithHighTt {
+    ) -> (active: Bool, sleepIn: Bool, closedBy: BoostLimit?) {
+        let gateOpen = BoostV5Adapter.boostGateOpen(preferences: preferences, clock: clock)
+        var highTt = false
+        if gateOpen, profile.temptargetSet ?? false, !preferences.boostAllowWithHighTt {
             let tt = ((profile.minBg ?? 100) + (profile.maxBg ?? profile.minBg ?? 100)) / 2
-            if tt > preferences.boostDynIsfNormalTarget { active = false }
+            highTt = tt > preferences.boostDynIsfNormalTarget
         }
         let sleepIn = BoostV5Adapter.sleepInActive(preferences: preferences, clock: clock)
-        if active, sleepIn { active = false }
-        return (active, sleepIn)
+        let closedBy = gateClosedBy(gateOpen: gateOpen, highTt: highTt, sleepIn: sleepIn)
+        return (closedBy == nil, sleepIn, closedBy)
+    }
+
+    /// What closed the Boost gate, in the order the gate checks it: the night window and sleep, then a high
+    /// temp target, then the morning lie-in. Nil when it is open.
+    static func gateClosedBy(gateOpen: Bool, highTt: Bool, sleepIn: Bool) -> BoostLimit? {
+        if !gateOpen { return .nightWindow }
+        if highTt { return .highTt }
+        return sleepIn ? .lieIn : nil
     }
 
     /// The Determination for Boost active mode. Nil inputs the stock path checks are checked here too.
@@ -396,6 +406,7 @@ enum BoostV1Determination {
             recentLowBg: recentLow60,
             boostActive: gate.active,
             sleepInActive: gate.sleepIn,
+            gateClosedBy: gate.closedBy,
             cumulativeCapReached: cumulativeCap > 0 && context.recentSmbVolume60Min >= cumulativeCap,
             recentSmbVolume60Min: context.recentSmbVolume60Min,
             timeSinceLastSmbMin: context.timeSinceLastSmbMin
