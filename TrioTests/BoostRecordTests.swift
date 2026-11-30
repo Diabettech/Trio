@@ -63,8 +63,7 @@ import Testing
         ))
         #expect(s.contains("| Glucose: 195 ↑ +15/5min, heading to 331 |"))
         #expect(s.contains("| Insulin: IOB 5.1 U, COB 81 g |"))
-        #expect(s.contains("| Sensitivity: ISF 42.4 (profile 60.0), dosing ISF 40.2 |"))
-        #expect(s.hasSuffix("| Safety: nothing held"))
+        #expect(s.hasSuffix("| Sensitivity: ISF 42.4 (profile 60.0), dosing ISF 40.2")) // gate open: no Boost part
         #expect(!s.contains(";")) // injectTDD splits the uploaded reason at its first semicolon
     }
 
@@ -81,7 +80,7 @@ import Testing
                 )
         )
         #expect(s.contains("Glucose: 10.8 ↑ +0.8/5min, heading to 18.4"))
-        #expect(s.hasSuffix("Safety: Held back after a recent low"))
+        #expect(!s.contains("Safety"))
     }
 
     @Test("The arrow uses the thresholds shared with AAPS") func arrows() {
@@ -93,6 +92,54 @@ import Testing
             return String(s[range.upperBound...].prefix(1))
         }
         #expect([6, 5, 3, 2, -2, -3, -5, -6].map(arrow) == ["↑", "↗", "↗", "→", "→", "↘", "↘", "↓"])
+    }
+
+    @Test("A closed gate is named; the tranche hold and release are stated in the headline") func gateAndTranche() {
+        var r = record(smb: 0.3, v1: 0.3, state: "IDLE", doser: "v1", limit: .sleep)
+        r.gate = .init(open: false, closedBy: "sleep", lieIn: false, postRescue: false)
+        #expect(r.summary(delivered: true, mmol: false).hasSuffix(" | Boost off: asleep"))
+        r.gate.closedBy = "night_window"
+        #expect(r.summary(delivered: true, mmol: false).hasSuffix(" | Boost off: night window"))
+
+        var hold = record(smb: 0.9, v1: 0.6, state: "CONFIRMED", doser: "v6", limit: .trancheHold)
+        hold.dose.heldU = 1.35
+        #expect(
+            hold.summary(delivered: true, mmol: false)
+                .contains("Meal confirmed. 1.35 U held for 10 min to see if the rise continues (standard dose would be 0.60 U).")
+        )
+        var release = record(smb: 1.6, v1: 0.6, state: "COMMITTED", doser: "v6", limit: .committedCap, limitU: 1.0)
+        release.dose.releasedU = 0.6
+        #expect(release.summary(delivered: true, mmol: false).contains(" Includes 0.60 U released from the earlier hold."))
+        var otherLimit = record(smb: 0.9, v1: 0.6, state: "COMMITTED", doser: "v6", limit: .v6Sizing)
+        otherLimit.dose.heldU = 1.35 // an outstanding hold on a later cycle is not a new hold
+        #expect(!otherLimit.summary(delivered: true, mmol: false).contains("held for 10 min"))
+        #expect(BoostRecord.deliveredRelease(0.6, smbU: 0) == nil) // withheld later in the cycle
+        #expect(BoostRecord.deliveredRelease(0.6, smbU: 0.4) == 0.4)
+        #expect(BoostRecord.deliveredRelease(0.6, smbU: 1.6) == 0.6)
+    }
+
+    @Test("The uploaded reason drops Boost's tokens and keeps the algorithm's text") func uploadedReason() throws {
+        let reason = "COB: 80, Dev: 126; Eventual BG 331 >= 110, insulinReq 2.87. Standard dose 2U. "
+            + "boostV5[active]: state=COMMITTED score=0.86 wouldSMB=1.00U; tranche=1.000,1.000,held=0.000;"
+        var det = try #require(Determination(from: #"{"reason":"x","deliverAt":"2026-11-30T14:53:20.000Z"}"#))
+        det.reason = reason
+        BoostRecordStore.shared.put(
+            record(smb: 1, v1: 2, state: "COMMITTED", doser: "v6", limit: .v6Sizing), deliverAt: try #require(det.deliverAt)
+        )
+        let up = try #require(BoostRecord.withSummary(det, delivered: true, mmol: false)).reason
+        #expect(up.hasPrefix("Gave 1.00 U now"))
+        #expect(up.hasSuffix(" || COB: 80, Dev: 126; Eventual BG 331 >= 110, insulinReq 2.87. Standard dose 2U."))
+        #expect(!up.contains("boostV5["))
+        det.reason = "Eventual BG 120 >= 110. boostV5[active]: state=IDLE score=0.1 wouldSMB=0.00U;, TDD: 43.25 U"
+        BoostRecordStore.shared.put(
+            record(smb: 0, v1: 0, state: "IDLE", doser: "v6", limit: .v6Sizing), deliverAt: try #require(det.deliverAt)
+        )
+        #expect(
+            try #require(BoostRecord.withSummary(det, delivered: true, mmol: false)).reason
+                .hasSuffix(" || Eventual BG 120 >= 110., TDD: 43.25 U")
+        ) // the uploader's TDD survives the cut
+        let once = try #require(BoostRecord.withSummary(det, delivered: true, mmol: false))
+        #expect(BoostRecord.withSummary(once, delivered: true, mmol: false)?.reason == once.reason) // once only
     }
 
     @Test("No SMB says why, and V1 dosing at night is not called a meal phase") func summaryNoSmb() {

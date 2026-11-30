@@ -27,7 +27,7 @@ Two parts, written by both apps from the same definitions: a short reason for pe
 A fixed order of labelled parts, separated by ` | `, with the headline first. The headline states what was delivered and the single thing that decided it.
 
 ```
-<HEADLINE> | Glucose: <bg> <arrow> <delta>/5min, heading to <eventual> | Insulin: IOB <iob> U, COB <cob> g | Sensitivity: ISF <used> (profile <profile>), dosing ISF <dosing> | Boost: <phase>, <gate> | Safety: <what held, or "nothing held">
+<HEADLINE> | Glucose: <bg> <arrow> <delta>/5min, heading to <eventual> | Insulin: IOB <iob> U, COB <cob> g | Sensitivity: ISF <used> (profile <profile>), dosing ISF <dosing> [| Boost off: <what closed the gate>]
 ```
 
 The headline has three forms:
@@ -91,13 +91,13 @@ Worked examples from R's record (values as uploaded; the `limitedBy` shown is wh
 Proposed:
 
 ```
-Gave 1.00 U now + 3.5 U/h for 30 min. Meal under way. Boost's meal sizing (standard dose would be 2.00 U). | Glucose: 195 ↑ +15/5min, heading to 331 | Insulin: IOB 5.1 U, COB 81 g | Sensitivity: ISF 42.4 (profile 60.0), dosing ISF 40.2 | Boost: meal under way, gate open | Safety: nothing held
+Gave 1.00 U now + 3.5 U/h for 30 min. Meal under way. Boost's meal sizing (standard dose would be 2.00 U). | Glucose: 195 ↑ +15/5min, heading to 331 | Insulin: IOB 5.1 U, COB 81 g | Sensitivity: ISF 42.4 (profile 60.0), dosing ISF 40.2
 ```
 
 13:38 UTC, proposed:
 
 ```
-Gave 0.05 U now. Watching a rise. Boost's meal sizing (standard dose would be 0.40 U). | Glucose: 164 ↑ +8/5min, heading to 298 | Insulin: IOB 4.7 U, COB 96 g | Sensitivity: ISF 57.8 (profile 60.0), dosing ISF 53.5 | Boost: watching a rise, gate open | Safety: nothing held
+Gave 0.05 U now. Watching a rise. Boost's meal sizing (standard dose would be 0.40 U). | Glucose: 164 ↑ +8/5min, heading to 298 | Insulin: IOB 4.7 U, COB 96 g | Sensitivity: ISF 57.8 (profile 60.0), dosing ISF 53.5
 ```
 
 Targets: headline under 160 characters, whole reason under 400. Plain text only, no HTML escaping.
@@ -116,7 +116,7 @@ One nested object inside each uploaded determination, at `openaps.suggested.boos
     "proposedSmbU": 1.00, "deliveredSmbU": 1.00, "v1SmbU": 2.00, "v6SmbU": 1.00,
     "tempRateUh": 3.5, "tempMin": 30,
     "doser": "v6", "limitedBy": "v6_sizing", "limitU": null, "brake": null, "raisedBy": [],
-    "heldU": 0.0
+    "heldU": 0.0, "releasedU": null
   },
   "meal": { "state": "COMMITTED", "score": 0.86, "ageCycles": 5, "announced": true },
   "gate": { "open": true, "closedBy": null, "sleepState": "AWAKE", "lieIn": false, "postRescue": false },
@@ -136,6 +136,8 @@ One nested object inside each uploaded determination, at `openaps.suggested.boos
 Schema notes settled while building (30 November 2026): `meal.ageCycles` counts loop cycles, as both engines do, since minutes would be wrong on a one-minute CGM; `glucose` carries what the summary states, in mg/dL; `isf.velocityPct` is the effective value (0 with TDD-based ISF off); `limitU` is set where the limit has a value (the caps, the hourly limit). In the uploaded reason the summary is followed by ` || ` and the algorithm's own reason, which keeps the values Trio and Nightscout clients parse from it (minPredBG, Eventual BG, the mmol/L conversion). Boost's own tokens stay after it for one release, as AAPS keeps its flat fields, because the database extractor reads `boostV5[...]` from the reason; `boost.debug` holds the same tokens.
 
 Agreed with AAPS on 30 November 2026: `brake` values are `hard_gate:<gate name>`, `spike_cap`, `iob_headroom`, `post_action_risk`, `deceleration`, `sensor_quality` and `velocity` (Trio cannot yet name `velocity`); the summary arrow, from the delta in mg/dL per 5 minutes, is ↑ above +5, ↗ above +2, → from −2 to +2, ↘ down to −5 and ↓ below; ISF in the summary has one decimal; `settings` is a flat map by each app's own preference key, with `autoConfigSet` listing the keys auto-config wrote that still hold its value (AAPS sends it; Trio omits it for now); AAPS rewrites "Proposes" to "Gave" and fills `deliveredSmbU` when the pump reports the SMB; a V6 failure in AAPS records `max_bolus` with `limitU` at the base oref amount (Trio's V6 cannot fail that way).
+
+Shorter reason, agreed with AAPS on 30 November 2026 at the owner's request (Nightscout shows the whole reason, unformatted, in the OpenAPS pill and the Day to Day report): Boost's own tokens leave the uploaded reason and live only in `boost.debug`; the summary has no Safety part, since the headline names what held the dose, and adds "Boost off: <night window | asleep | lie-in | high temp target>" only when the gate is closed; a tranche hold reads "<X> U held for 10 min to see if the rise continues" and a release "Includes <Y> U released from the earlier hold", from `dose.heldU` and the new `dose.releasedU` (omitted when zero). This replaces keeping Boost's tokens in the reason for one release. Trio strips them only from the uploaded copy, cutting at the first ` boostV5[`, and keeps them in its stored reason for local tools. The database extractor reads `boost.debug` and the record before the reason.
 
 Settings: the full Boost settings (every value on the Boost screens, with whether the person or auto-config set it) are uploaded once a day and on every change, as `boost.settings` with a hash, so each cycle carries only the hash. This closes the gap that left R's Use TDD, velocity and caps unknown.
 

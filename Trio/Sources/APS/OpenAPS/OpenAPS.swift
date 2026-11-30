@@ -821,6 +821,7 @@ final class OpenAPS {
             var recGateOpen = false
             var recClosedBy: BoostLimit?
             var recLieIn = false
+            var recReleasedU: Double?
             var recFromDose = false // the limit came from sizing V6's dose, so a tranche hold can replace it
             det.reason += " " + result.reason
             // Set when the confirm tranche ran inside the override block this cycle. A hold left
@@ -961,6 +962,7 @@ final class OpenAPS {
                                 )
                             )
                             trancheGateNote = release.note
+                            if release.units > 0 { recReleasedU = release.units }
                             boostDose = sized + Decimal(release.units)
                         }
                         // Sized and delivered together, so the withheld amount is priced without
@@ -1196,6 +1198,7 @@ final class OpenAPS {
                     dose: (recDoser, recLimit, recBrake, recLimitU, recRaises),
                     gate: (recGateOpen, recClosedBy, recLieIn),
                     heldU: Self.confirmTranche.heldU,
+                    releasedU: recReleasedU,
                     announced: BoostV5Adapter.manualBolusWithinWindow(pumpHistory, clock: clock) || meal.mealCOB > 0
                 ),
                 deliverAt: det.deliverAt ?? clock

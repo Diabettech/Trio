@@ -36,6 +36,7 @@ struct BoostRecord: JSON, Equatable {
         var brake: String?
         var raisedBy: [String]
         var heldU: Double?
+        var releasedU: Double?
     }
 
     struct Meal: JSON, Equatable {
@@ -114,6 +115,17 @@ enum BoostLimit: String, CaseIterable {
     case nightMode = "night_mode"
     case smbInterval = "smb_interval"
 
+    /// What closed the Boost gate, for "Boost off: …".
+    var gateWords: String {
+        switch self {
+        case .nightWindow: return "night window"
+        case .sleep: return "asleep"
+        case .lieIn: return "lie-in"
+        case .highTt: return "high temp target"
+        default: return rawValue.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+
     /// Words for the headline.
     func words(limitU: Double?) -> String {
         let u = limitU.map { " of " + BoostRecordText.units($0) + " U" } ?? ""
@@ -137,17 +149,6 @@ enum BoostLimit: String, CaseIterable {
         case .smbOff: return "Microboluses are off"
         case .nightMode: return "Night mode"
         case .smbInterval: return "Too soon after the last bolus"
-        }
-    }
-
-    /// Limits that a reader should see under Safety.
-    var isSafety: Bool {
-        switch self {
-        case .committedCap,
-             .confirmedCap,
-             .none,
-             .v6Sizing: return false
-        default: return true
         }
     }
 }
@@ -246,6 +247,9 @@ extension BoostRecord {
         let limit = BoostLimit(rawValue: dose.limitedBy) ?? .none
         let phase = BoostRecord.phaseWords(state: meal?.state, doser: dose.doser)
         var why = limit.words(limitU: dose.limitU)
+        if limit == .trancheHold, let held = dose.heldU {
+            why = "\(BoostRecordText.units(held)) U held for 10 min to see if the rise continues"
+        }
         if dose.doser == "v6", let v1 = dose.v1SmbU, abs(v1 - dose.proposedSmbU) >= 0.01 {
             why += " (standard dose would be \(BoostRecordText.units(v1)) U)"
         }
@@ -265,6 +269,9 @@ extension BoostRecord {
             headline = "No extra insulin\(temp): \(why.prefix(1).lowercased() + why.dropFirst()). \(phase)."
         }
         if !raises.isEmpty { headline += " " + raises.joined(separator: ". ") + "." }
+        if let released = dose.releasedU, released > 0 {
+            headline += " Includes \(BoostRecordText.units(released)) U released from the earlier hold."
+        }
 
         let arrow: String = {
             guard let d = glucose.delta else { return "" }
@@ -282,16 +289,16 @@ extension BoostRecord {
         let iob: String = glucose.iobU.map { String(format: "%.1f", $0) } ?? "-"
         let cob: String = glucose.cobG.map { String(Int($0.rounded())) } ?? "-"
         let dosing: String = isf.dosing.map { ", dosing ISF \(sens($0))" } ?? ""
-        let phaseLower = phase.prefix(1).lowercased() + phase.dropFirst()
-        let safety = limit.isSafety ? limit.words(limitU: dose.limitU) : "nothing held"
-        let parts: [String] = [
+        var parts: [String] = [
             headline,
             "Glucose: \(g(glucose.bg))\(arrow)\(delta), heading to \(g(glucose.eventual))",
             "Insulin: IOB \(iob) U, COB \(cob) g",
-            "Sensitivity: ISF \(sens(isf.current)) (profile \(sens(isf.profile)))\(dosing)",
-            "Boost: \(phaseLower), gate \(gate.open ? "open" : "closed")",
-            "Safety: \(safety)"
+            "Sensitivity: ISF \(sens(isf.current)) (profile \(sens(isf.profile)))\(dosing)"
         ]
+        // Only a closed gate needs saying: with it open the headline's phase already says what Boost is doing.
+        if !gate.open, let closer = gate.closedBy.flatMap(BoostLimit.init(rawValue:)) {
+            parts.append("Boost off: \(closer.gateWords)")
+        }
         return parts.joined(separator: " | ")
     }
 
@@ -391,6 +398,7 @@ extension OpenAPS {
         dose d: (doser: String, limit: BoostLimit, brake: String?, limitU: Double?, raises: [BoostRaise]),
         gate g: (open: Bool, closedBy: BoostLimit?, lieIn: Bool),
         heldU: Double,
+        releasedU: Double?,
         announced: Bool
     ) -> BoostRecord {
         let decision = result.decision
@@ -416,7 +424,8 @@ extension OpenAPS {
                 limitU: d.limitU,
                 brake: d.brake,
                 raisedBy: raises,
-                heldU: heldU > 0 ? heldU : nil
+                heldU: heldU > 0 ? heldU : nil,
+                releasedU: BoostRecord.deliveredRelease(releasedU, smbU: dbl(det.units ?? 0))
             ),
             meal: .init(
                 state: decision.mealHypothesis.rawValue,
@@ -497,9 +506,28 @@ extension BoostRecord {
     static func withSummary(_ determination: Determination?, delivered: Bool, mmol: Bool) -> Determination? {
         guard var determination, let record = BoostRecordStore.shared.record(deliverAt: determination.deliverAt),
               !determination.reason.contains(summarySeparator) else { return determination }
-        determination.reason = record.summary(delivered: delivered, mmol: mmol) + summarySeparator + determination.reason
+        // Boost's own tokens stay in `boost.debug`; the uploaded reason keeps the algorithm's text, which
+        // Trio and Nightscout clients parse. The stored reason keeps them for local tools.
+        var oref = determination.reason
+        if let cut = determination.reason.range(of: boostTokenStart) {
+            oref = String(determination.reason[..<cut.lowerBound])
+            // The uploader appends the TDD at the very end when the reason's first part has no prediction value.
+            let tail = determination.reason[cut.lowerBound...]
+            if let tdd = tail.range(of: ", TDD: ", options: .backwards) { oref += tail[tdd.lowerBound...] }
+        }
+        determination.reason = record.summary(delivered: delivered, mmol: mmol) + summarySeparator + oref
         return determination
     }
+
+    /// The part of a tranche release that the cycle's SMB still carries after the steps that can cut or
+    /// withhold it (the caps, night mode, the SMB interval), so the headline never names insulin not given.
+    static func deliveredRelease(_ released: Double?, smbU: Double) -> Double? {
+        guard let released, released > 0, smbU > 0 else { return nil }
+        return min(released, smbU)
+    }
+
+    /// Where Boost's own tokens begin in the stored reason (the V6 engine's tag, appended first).
+    static let boostTokenStart = " boostV5["
 
     /// Between the readable summary and the algorithm's own reason.
     static let summarySeparator = " || "
