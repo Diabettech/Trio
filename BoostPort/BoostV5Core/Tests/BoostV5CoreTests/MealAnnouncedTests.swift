@@ -17,7 +17,7 @@ final class MealAnnouncedTests: XCTestCase {
             mlHypoRisk: nil, mlMealLikely: 0.6, recentLowBg: 120,
             // Velocity factor 0.748, which reproduces the reported 1.25 U.
             cumulativeRise30min: 39.5, hour: 9, exerciseActive: false, inPostExerciseWindow: false,
-            asleep: false, postRescueWindow: false,
+            asleep: false, postRescueWindow: false, v1WouldDoseU: nil, profileSwitched: false, pumpDisconnected: false,
             confirmedCapU: 2.5, committedCapU: 0.5, mealAnnounced: announced
         )
     }

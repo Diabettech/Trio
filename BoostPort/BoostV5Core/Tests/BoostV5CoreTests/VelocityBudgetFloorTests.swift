@@ -88,7 +88,8 @@ final class VelocityBudgetFloorTests: XCTestCase {
             mlHypoRisk: nil, mlMealLikely: 0.1, recentLowBg: 200, cumulativeRise30min: 3, hour: 13,
             exerciseActive: false, inPostExerciseWindow: false, asleep: false,
             postRescueWindow: false, v1WouldDoseU: 0.0, composedFloorActive: false,
-            velocityBudgetActive: velocityBudgetActive
+            velocityBudgetActive: velocityBudgetActive,
+            profileSwitched: false, pumpDisconnected: false, mealAnnounced: false
         )
     }
 

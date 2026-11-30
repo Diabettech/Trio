@@ -52,8 +52,9 @@ final class BoostGateTests: XCTestCase {
         XCTAssertTrue(s.detectorAsleep)
         // The inactivity raise is excluded through the classifier's `asleep` input.
         let r = ActivityClassifier.classify(ActivityInputs(
-            steps5: 0, steps15: 0, steps30: 0, steps60: 0, avgHeartRate: 0,
-            asleep: s.detectorAsleep, thresholds: ActivityThresholds()
+            steps5: 0, steps15: 0, steps30: 0, steps60: 0, avgHeartRate: 0, inNightWindow: false,
+            asleep: s.detectorAsleep, sleepInActive: false, raiseGateOpen: true, stepsAvailable: true,
+            thresholds: ActivityThresholds()
         ))
         XCTAssertNotEqual(r.state, .inactive)
     }
@@ -249,7 +250,8 @@ final class BoostGateTests: XCTestCase {
         // Default thresholds: steps15 900 > 800 is ACTIVE; steps60 40 < 400 is the inactivity branch.
         return ActivityInputs(
             steps5: 0, steps15: stepsActive ? 900 : 0, steps30: 0, steps60: stepsActive ? 0 : 40,
-            avgHeartRate: avgHr, raiseGateOpen: raiseGateOpen, thresholds: t
+            avgHeartRate: avgHr, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: raiseGateOpen,
+            stepsAvailable: true, thresholds: t
         )
     }
 

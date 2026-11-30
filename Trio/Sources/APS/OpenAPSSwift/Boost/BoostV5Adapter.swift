@@ -93,11 +93,11 @@ enum BoostV5Adapter {
         timeSinceLastSmbMin _: Double = 720.0,
         // 2026-10-05 announced meal (AAPS 82f47416c5): a manual or external bolus within
         // mealAnnouncedBolusWindowMs. Carbs on board are read from the determination below.
-        manualBolusWithinWindow: Bool = false,
+        manualBolusWithinWindow: Bool,
         // 2026-10-08 meal-state reset triggers (AAPS 6ab6cf9e3d). The pump's own suspend state, and
         // the identity of the insulin-scaling override in force (nil when it could not be read).
-        pumpSuspended: Bool = false,
-        profileSwitchKey: String? = nil,
+        pumpSuspended: Bool,
+        profileSwitchKey: String?,
         // What the V1 engine computed this cycle (nil when the determination did not come from it).
         v1: BoostV1Telemetry? = nil,
         store: BoostV5Store = .shared
@@ -368,7 +368,7 @@ enum BoostV5Adapter {
         preferences: Preferences,
         baseProfileTargetMgdl: Double,
         activeTempTargetMgdl: Double?,
-        sleepInActive: Bool = false,
+        sleepInActive: Bool,
         clock: Date
     ) -> (suppress: Bool, reason: String) {
         guard preferences.boostNightModeEnabled else { return (false, "") }

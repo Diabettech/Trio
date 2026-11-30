@@ -353,8 +353,10 @@ final class CadenceInvarianceTests: XCTestCase {
                 maxDelta: 1, minGuardBg: 120, minGuardThreshold: 80, deltaHistory: [1, 1, 1],
                 iob: 0.3, maxIob: 6, baseInsulinReq: 0.5, roundSmbTo: 0.05, enableSmbPreChecks: true,
                 mlHypoRisk: nil, mlMealLikely: nil, recentLowBg: 110, cumulativeRise30min: 3,
-                hour: 13, exerciseActive: false, inPostExerciseWindow: false, asleep: false,
-                nowMs: nowMs
+                hour: 13, exerciseActive: false, inPostExerciseWindow: false, asleep: false, postRescueWindow: false,
+                v1WouldDoseU: nil,
+                nowMs: nowMs,
+                profileSwitched: false, pumpDisconnected: false, mealAnnounced: false
             )
         }
         var persisted = V5PersistedState()

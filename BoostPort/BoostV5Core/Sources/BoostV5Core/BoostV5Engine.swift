@@ -84,20 +84,20 @@ public struct V5Inputs {
         delta: Double, shortAvgDelta: Double, deltaAccl: Double, bg: Double, eventualBg: Double,
         targetBg: Double, maxDelta: Double, minGuardBg: Double, minGuardThreshold: Double,
         deltaHistory: [Double], iob: Double, maxIob: Double, baseInsulinReq: Double, roundSmbTo: Double,
-        enableSmbPreChecks: Bool, mlHypoRisk: Double? = nil, mlMealLikely: Double? = nil,
+        enableSmbPreChecks: Bool, mlHypoRisk: Double?, mlMealLikely: Double? = nil,
         riskAtProjectedIob: ((Double) -> Double)? = nil, recentLowBg: Double, cumulativeRise30min: Double,
-        hour: Int, exerciseActive: Bool, inPostExerciseWindow: Bool, asleep: Bool = false,
+        hour: Int, exerciseActive: Bool, inPostExerciseWindow: Bool, asleep: Bool,
         fastCarbConfirmEnabled: Bool = false, aggressiveEarlyConfirmEnabled: Bool = false,
         sensorQualityOk: Bool = true,
-        postRescueWindow: Bool = false, v1WouldDoseU: Double? = nil, composedFloorActive: Bool = false,
+        postRescueWindow: Bool, v1WouldDoseU: Double?, composedFloorActive: Bool = false,
         velocityBudgetActive: Bool = false,
         primerCapU: Double = 0, primerUseTempBasal: Bool = false, nowMs: Double = 0,
-        profileSwitched: Bool = false,
-        pumpDisconnected: Bool = false, loopSuspended: Bool = false, timeJumpMinutes: Double = 0.0,
+        profileSwitched: Bool,
+        pumpDisconnected: Bool, loopSuspended: Bool = false, timeJumpMinutes: Double = 0.0,
         aggressionUserKnob: Double = 1.0, hypoCautionUserKnob: Double = 1.0, sensitivityUserKnob: Double = 1.0,
         confirmedCapU: Double = SafetyGateConstants.maxConfirmedCommitDoseU,
         committedCapU: Double = SafetyGateConstants.maxCommittedDoseU,
-        mealAnnounced: Bool = false
+        mealAnnounced: Bool
     ) {
         self.delta = delta
         self.shortAvgDelta = shortAvgDelta

@@ -25,7 +25,8 @@ final class PrimerTests: XCTestCase {
             recentLowBg: recentLowBg, cumulativeRise30min: 30, hour: 13,
             exerciseActive: exerciseActive, inPostExerciseWindow: false, asleep: asleep,
             postRescueWindow: postRescueWindow, v1WouldDoseU: 0.5,
-            primerCapU: primerCapU, primerUseTempBasal: primerUseTempBasal, nowMs: now
+            primerCapU: primerCapU, primerUseTempBasal: primerUseTempBasal, nowMs: now,
+            profileSwitched: false, pumpDisconnected: false, mealAnnounced: false
         )
     }
 

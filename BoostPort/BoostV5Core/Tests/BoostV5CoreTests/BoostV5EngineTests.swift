@@ -18,7 +18,8 @@ final class BoostV5EngineTests: XCTestCase {
             deltaHistory: deltaHistory, iob: iob, maxIob: maxIob, baseInsulinReq: baseInsulinReq,
             roundSmbTo: 0.05, enableSmbPreChecks: true, mlHypoRisk: nil, mlMealLikely: mlMealLikely,
             recentLowBg: recentLowBg, cumulativeRise30min: cumulativeRise30min, hour: 13,
-            exerciseActive: false, inPostExerciseWindow: false, fastCarbConfirmEnabled: fastConfirm
+            exerciseActive: false, inPostExerciseWindow: false, asleep: false, fastCarbConfirmEnabled: fastConfirm,
+            postRescueWindow: false, v1WouldDoseU: nil, profileSwitched: false, pumpDisconnected: false, mealAnnounced: false
         )
     }
 

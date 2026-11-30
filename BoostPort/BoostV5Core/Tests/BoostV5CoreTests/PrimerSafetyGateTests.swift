@@ -15,9 +15,10 @@ final class PrimerSafetyGateTests: XCTestCase {
             maxDelta: 6, minGuardBg: 135, minGuardThreshold: 80, deltaHistory: [4, 5, 6],
             iob: 0, maxIob: 8, baseInsulinReq: 1, roundSmbTo: 0.05, enableSmbPreChecks: true,
             mlHypoRisk: nil, mlMealLikely: 0.5, recentLowBg: 120, cumulativeRise30min: 30, hour: 12,
-            exerciseActive: false, inPostExerciseWindow: false, asleep: false, postRescueWindow: false,
-            primerCapU: 0.5, primerUseTempBasal: false,
-            confirmedCapU: 4.0, committedCapU: 1.5
+            exerciseActive: false, inPostExerciseWindow: false, asleep: false, postRescueWindow: false, v1WouldDoseU: nil,
+            primerCapU: 0.5, primerUseTempBasal: false, profileSwitched: false, pumpDisconnected: false,
+            confirmedCapU: 4.0, committedCapU: 1.5,
+            mealAnnounced: false
         )
     }
 
