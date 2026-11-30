@@ -138,7 +138,7 @@ enum BoostLimit: String, CaseIterable {
         case .postRescue: return "Held back after a recent low"
         case .maxIobHeadroom: return "Insulin on board at Boost's limit\(u)"
         case .cumulative60m: return "The hourly SMB limit\(u) reached"
-        case .trancheHold: return "Part held for 10 minutes to see if the rise continues"
+        case .trancheHold: return "Part held to see if the rise continues"
         case .lowSuspend,
              .predictedLow: return "Low predicted"
         case .v6Brake: return "Boost's brakes"
@@ -248,7 +248,7 @@ extension BoostRecord {
         let phase = BoostRecord.phaseWords(state: meal?.state, doser: dose.doser)
         var why = limit.words(limitU: dose.limitU)
         if limit == .trancheHold, let held = dose.heldU {
-            why = "\(BoostRecordText.units(held)) U held for 10 min to see if the rise continues"
+            why = "\(BoostRecordText.units(held)) U held to see if the rise continues"
         }
         if dose.doser == "v6", let v1 = dose.v1SmbU, abs(v1 - dose.proposedSmbU) >= 0.01 {
             why += " (standard dose would be \(BoostRecordText.units(v1)) U)"

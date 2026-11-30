@@ -105,14 +105,14 @@ import Testing
         hold.dose.heldU = 1.35
         #expect(
             hold.summary(delivered: true, mmol: false)
-                .contains("Meal confirmed. 1.35 U held for 10 min to see if the rise continues (standard dose would be 0.60 U).")
+                .contains("Meal confirmed. 1.35 U held to see if the rise continues (standard dose would be 0.60 U).")
         )
         var release = record(smb: 1.6, v1: 0.6, state: "COMMITTED", doser: "v6", limit: .committedCap, limitU: 1.0)
         release.dose.releasedU = 0.6
         #expect(release.summary(delivered: true, mmol: false).contains(" Includes 0.60 U released from the earlier hold."))
         var otherLimit = record(smb: 0.9, v1: 0.6, state: "COMMITTED", doser: "v6", limit: .v6Sizing)
         otherLimit.dose.heldU = 1.35 // an outstanding hold on a later cycle is not a new hold
-        #expect(!otherLimit.summary(delivered: true, mmol: false).contains("held for 10 min"))
+        #expect(!otherLimit.summary(delivered: true, mmol: false).contains("U held to see"))
         #expect(BoostRecord.deliveredRelease(0.6, smbU: 0) == nil) // withheld later in the cycle
         #expect(BoostRecord.deliveredRelease(0.6, smbU: 0.4) == 0.4)
         #expect(BoostRecord.deliveredRelease(0.6, smbU: 1.6) == 0.6)
