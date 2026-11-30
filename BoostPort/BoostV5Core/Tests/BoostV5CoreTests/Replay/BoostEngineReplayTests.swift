@@ -128,7 +128,10 @@ final class BoostEngineReplayTests: XCTestCase {
     /// Console/columns mix mmol and mg/dL. Values < 25 are treated as mmol and scaled ×18.
     private func normalizedMgdl(_ v: Double?) -> Double? {
         guard let v, v > 0 else { return nil }
-        return v < 25 ? v * 18.0 : v // nosemgrep: inline-mmol-conversion -- pre-existing fixture heuristic in a skipped-without-fixture replay harness; the core has no conversion constant to use
+        // Pre-existing fixture heuristic in a replay harness that skips without fixtures; the core has no
+        // conversion constant to use, so the mmol factor stays inline here.
+        // nosemgrep: inline-mmol-conversion
+        return v < 25 ? v * 18.0 : v
     }
 
     private func hourOfDay(_ epochSeconds: Double) -> Int {
