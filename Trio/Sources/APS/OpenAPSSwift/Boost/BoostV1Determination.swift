@@ -117,21 +117,21 @@ enum BoostV1Determination {
         preferences: Preferences,
         clock: Date
     ) -> (active: Bool, sleepIn: Bool, closedBy: BoostLimit?) {
-        let gateOpen = BoostV5Adapter.boostGateOpen(preferences: preferences, clock: clock)
+        let gateReason = BoostV5Adapter.boostGateClosedBy(preferences: preferences, clock: clock)
         var highTt = false
-        if gateOpen, profile.temptargetSet ?? false, !preferences.boostAllowWithHighTt {
+        if gateReason == nil, profile.temptargetSet ?? false, !preferences.boostAllowWithHighTt {
             let tt = ((profile.minBg ?? 100) + (profile.maxBg ?? profile.minBg ?? 100)) / 2
             highTt = tt > preferences.boostDynIsfNormalTarget
         }
         let sleepIn = BoostV5Adapter.sleepInActive(preferences: preferences, clock: clock)
-        let closedBy = gateClosedBy(gateOpen: gateOpen, highTt: highTt, sleepIn: sleepIn)
+        let closedBy = gateClosedBy(gateReason: gateReason, highTt: highTt, sleepIn: sleepIn)
         return (closedBy == nil, sleepIn, closedBy)
     }
 
-    /// What closed the Boost gate, in the order the gate checks it: the night window and sleep, then a high
-    /// temp target, then the morning lie-in. Nil when it is open.
-    static func gateClosedBy(gateOpen: Bool, highTt: Bool, sleepIn: Bool) -> BoostLimit? {
-        if !gateOpen { return .nightWindow }
+    /// What closed the Boost gate, named in the order AAPS names it: the night window, night mode or sleep
+    /// (`gateReason`), then a high temp target, then the morning lie-in. Nil when it is open.
+    static func gateClosedBy(gateReason: BoostLimit?, highTt: Bool, sleepIn: Bool) -> BoostLimit? {
+        if let gateReason { return gateReason }
         if highTt { return .highTt }
         return sleepIn ? .lieIn : nil
     }

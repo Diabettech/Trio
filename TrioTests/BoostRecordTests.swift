@@ -112,10 +112,29 @@ import Testing
     }
 
     @Test("The gate's closed-by reason follows the gate's own order") func gateClosedBy() {
-        #expect(BoostV1Determination.gateClosedBy(gateOpen: false, highTt: true, sleepIn: true) == .nightWindow)
-        #expect(BoostV1Determination.gateClosedBy(gateOpen: true, highTt: true, sleepIn: true) == .highTt)
-        #expect(BoostV1Determination.gateClosedBy(gateOpen: true, highTt: false, sleepIn: true) == .lieIn)
-        #expect(BoostV1Determination.gateClosedBy(gateOpen: true, highTt: false, sleepIn: false) == nil)
+        #expect(BoostV1Determination.gateClosedBy(gateReason: .nightMode, highTt: true, sleepIn: true) == .nightMode)
+        #expect(BoostV1Determination.gateClosedBy(gateReason: .nightWindow, highTt: true, sleepIn: true) == .nightWindow)
+        #expect(BoostV1Determination.gateClosedBy(gateReason: nil, highTt: true, sleepIn: true) == .highTt)
+        #expect(BoostV1Determination.gateClosedBy(gateReason: nil, highTt: false, sleepIn: true) == .lieIn)
+        #expect(BoostV1Determination.gateClosedBy(gateReason: nil, highTt: false, sleepIn: false) == nil)
+    }
+
+    @Test("The gate's reason is nil exactly when BoostGate.isOpen, named in AAPS's order") func gateReason() {
+        for bits in 0 ..< 16 {
+            let (period, window, v6, sleeping) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0)
+            let reason = BoostV5Adapter.gateClosedReason(
+                nightSleepPeriod: period, inNightWindow: window, v6Active: v6, detectorSleeping: sleeping
+            )
+            let open = BoostGate.isOpen(nightSleepPeriod: period, inNightWindow: window, v6Active: v6, detectorSleeping: sleeping)
+            #expect((reason == nil) == open)
+            if window {
+                #expect(reason == .nightWindow)
+            } else if period {
+                #expect(reason == .nightMode)
+            } else if v6, sleeping {
+                #expect(reason == .sleep)
+            }
+        }
     }
 
     @Test("A tranche hold replaces only a limit from sizing V6's dose") func trancheHold() {
