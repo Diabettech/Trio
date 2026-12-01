@@ -44,6 +44,18 @@ struct LiveActivityAttributes: ActivityAttributes {
 
         /// true for the first state that is set on the activity
         let isInitialState: Bool
+
+        /// The Boost phase and dose when Boost is active; nil otherwise.
+        var boost: BoostLine?
+    }
+
+    /// Boost's meal phase and dose, as the AAPS Boost meal widget words them.
+    struct BoostLine: Codable, Hashable {
+        let phase: String
+        /// The meal state (IDLE to RECOVERING) that colours the phase; nil while Boost is off.
+        let mealState: String?
+        let dose: String
+        let doseTone: BoostDoseTone
     }
 
     struct ContentAdditionalState: Codable, Hashable {
@@ -80,4 +92,11 @@ struct LiveActivityAttributes: ActivityAttributes {
     }
 
     let startDate: Date
+}
+
+/// The dose line's colour: amber when a limit held the dose back, blue when Boost raised it.
+enum BoostDoseTone: String, Codable {
+    case plain
+    case limited
+    case raised
 }

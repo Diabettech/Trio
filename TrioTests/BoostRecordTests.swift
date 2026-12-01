@@ -33,7 +33,7 @@ import Testing
         #expect(limit(.idle, 0.5, GateReductions(hardGateFired: "max_delta")) == (.v6Brake, "hard_gate:max_delta", nil))
     }
 
-    private func record(
+    func record(
         smb: Double, v1: Double?, state: String, doser: String, limit: BoostLimit, limitU: Double? = nil,
         raises: [String] = [], activityPct: Double = 100
     ) -> BoostRecord {

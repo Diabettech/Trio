@@ -101,7 +101,10 @@ extension LiveActivityManager {
                 date: determination.deliverAt,
                 minForecast: minForecast,
                 maxForecast: maxForecast,
-                forecastLines: forecastLines
+                forecastLines: forecastLines,
+                boost: BoostRecordStore.shared.record(deliverAt: determination.deliverAt)?.liveActivityLine(
+                    deliveredU: determination.enacted ? determination.smbToDeliver?.doubleValue : nil
+                )
             )
         }
     }
