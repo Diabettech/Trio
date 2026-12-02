@@ -252,6 +252,26 @@ extension Settings {
             return lines
         }
 
+        /// The newest loop's Boost summary, in the words that lead the Nightscout reason, one part per line.
+        @MainActor func latestBoostCycle() async -> (at: Date, lines: [String])? {
+            let context = CoreDataStack.shared.newTaskContext()
+            guard let results = try? await CoreDataStack.shared.fetchEntitiesAsync(
+                ofType: OrefDetermination.self,
+                onContext: context,
+                predicate: NSPredicate.predicateFor30MinAgoForDetermination,
+                key: "deliverAt",
+                ascending: false,
+                fetchLimit: 1
+            ) as? [OrefDetermination] else { return nil }
+            let mmol = units == .mmolL
+            return await context.perform {
+                guard let determination = results.first, let at = determination.deliverAt,
+                      let record = BoostRecordStore.shared.record(deliverAt: at) else { return nil }
+                let summary = record.summary(delivered: determination.enacted, mmol: mmol)
+                return (at, summary.components(separatedBy: " | "))
+            }
+        }
+
         // The user moved a V5 dosing-cap slider — record it so first-activation auto-config never
         // overrides a deliberately-set cap (Swift parity with Android's getIfExists==null). Called
         // from the slider's onEditingChanged (genuine user interaction only, never programmatic).

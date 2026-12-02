@@ -127,6 +127,7 @@ private struct BoostAdvancedSettingsView: View {
     @Environment(AppState.self) var appState
 
     @State private var showAutoConfig = false
+    @State private var latestCycle: (at: Date, lines: [String])?
 
     var body: some View {
         Form {
@@ -137,6 +138,26 @@ private struct BoostAdvancedSettingsView: View {
                 Button("Run auto-config now") { showAutoConfig = true }
             }
             .listRowBackground(Color.chart)
+
+            Section(
+                header: Text("Latest Boost cycle"),
+                footer: Text(
+                    latestCycle.map { "Loop at \($0.at.formatted(date: .omitted, time: .shortened))" }
+                        ?? "No Boost cycle since Trio started, or none in the last 30 minutes."
+                )
+            ) {
+                ForEach(Array((latestCycle?.lines ?? []).enumerated()), id: \.offset) { _, line in
+                    Text(line).font(.footnote)
+                }
+            }
+            .listRowBackground(Color.chart)
+            // Reloaded each minute: a loop can mark its dose given after the screen opens, and new loops arrive.
+            .task {
+                while !Task.isCancelled {
+                    latestCycle = await state.latestBoostCycle()
+                    try? await Task.sleep(for: .seconds(60))
+                }
+            }
 
             Section(header: Text("Dosing (advanced)")) {
                 BoostSliderRow(
