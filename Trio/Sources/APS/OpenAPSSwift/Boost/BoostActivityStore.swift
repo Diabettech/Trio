@@ -136,3 +136,53 @@ enum BoostSleepHistoryStore {
         defaults.set(SleepHistoryTracker.serialize(history), forKey: key)
     }
 }
+
+extension BoostActivitySnapshot {
+    /// The heart rate and steps Boost last read and what they changed, one line each, for the loop-status
+    /// sheet. `activityPct` is the percentage the cycle applied (its record's `isf.activityPct`), nil without one;
+    /// `dosing` is whether that cycle was in active mode, since in shadow the meal detector does not dose.
+    func displayLines(activityPct: Double?, dosing: Bool) -> [String] {
+        let hr = latestHeartRate > 0 ? "\(Int(latestHeartRate.rounded())) bpm" : "no recent reading"
+        let resting = restingHeartRate > 0 ? ", resting \(Int(restingHeartRate.rounded()))" : ""
+        var lines = ["Heart rate: \(hr)\(resting)" + (hrSource.map { " (\($0))" } ?? "")]
+        if stepsAvailable == false {
+            lines.append("Steps: unavailable (Health could not be read, usually a locked phone)")
+        } else {
+            let last60 = steps60min.map { ", \(Int($0)) in 60 min" } ?? ""
+            lines.append("Steps: \(Int(steps30min)) in 30 min\(last60)" + (stepSource.map { " (\($0))" } ?? ""))
+        }
+
+        var state: String
+        switch exerciseState {
+        case "active": state = "active"
+        case "inactive": state = "inactive (few steps)"
+        case "vigorousAerobic": state = "vigorous exercise"
+        case "moderateAerobic": state = "moderate exercise"
+        case "lightAerobic": state = "light exercise"
+        case "resistance": state = "resistance exercise"
+        case "stress": state = "stress (heart rate up without exercise)"
+        case "resting": state = "resting"
+        case "hrElevated": state = "heart rate up with few steps"
+        case "hrUnavailable": state = "no usable heart rate"
+        case "stepsUnknown": state = "steps unknown"
+        default: state = "normal"
+        }
+        if asleep { state += ", asleep" }
+        if inPostExerciseWindow, !exerciseActive { state += ", after exercise" }
+        lines.append("Activity: \(state)")
+
+        var effects: [String] = []
+        if let pct = activityPct, abs(pct - 100) >= 0.5 {
+            let shown = Int(pct.rounded())
+            effects
+                .append(pct > 100 ? "insulin raised to \(shown)% for low activity" : "insulin lowered to \(shown)% for activity")
+        }
+        // MealHypothesis drops the not-exercising term and the fast confirm while exercising.
+        if exerciseActive, dosing { effects.append("meal detection held back while exercising") }
+        // Without the cycle's record the applied percentage is unknown, so say nothing rather than "no change".
+        if activityPct != nil || !effects.isEmpty {
+            lines.append("Effect: " + (effects.isEmpty ? "no change to insulin" : effects.joined(separator: "; ")))
+        }
+        return lines
+    }
+}

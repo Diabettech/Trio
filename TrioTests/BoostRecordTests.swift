@@ -250,4 +250,31 @@ import Testing
         p.boostDynIsfVelocity = 50
         #expect(BoostRecord.settingsSnapshot(p).hash != a.hash)
     }
+
+    @Test("The heart rate and steps lines say what the activity changed") func activityLines() {
+        var snap = BoostActivitySnapshot(
+            steps30min: 40, steps60min: 90, latestHeartRate: 71.6, restingHeartRate: 58,
+            exerciseActive: false, inPostExerciseWindow: false, asleep: false,
+            exerciseState: "inactive", profilePercent: 120, targetBgMgdl: nil, hrSource: "appleWatch",
+            updatedAt: Date()
+        )
+        #expect(snap.displayLines(activityPct: 120, dosing: true) == [
+            "Heart rate: 72 bpm, resting 58 (appleWatch)",
+            "Steps: 40 in 30 min, 90 in 60 min",
+            "Activity: inactive (few steps)",
+            "Effect: insulin raised to 120% for low activity"
+        ])
+        // No record: the applied percentage is unknown, so no effect line.
+        #expect(snap.displayLines(activityPct: nil, dosing: true).count == 3)
+        #expect(snap.displayLines(activityPct: 100, dosing: true).last == "Effect: no change to insulin")
+        snap.exerciseActive = true
+        snap.exerciseState = "moderateAerobic"
+        snap.stepsAvailable = false
+        let lines = snap.displayLines(activityPct: 80, dosing: true)
+        #expect(lines[1] == "Steps: unavailable (Health could not be read, usually a locked phone)")
+        #expect(lines[2] == "Activity: moderate exercise")
+        #expect(lines[3] == "Effect: insulin lowered to 80% for activity; meal detection held back while exercising")
+        // In shadow the meal detector does not dose, so only the applied percentage is named.
+        #expect(snap.displayLines(activityPct: 100, dosing: false).last == "Effect: no change to insulin")
+    }
 }

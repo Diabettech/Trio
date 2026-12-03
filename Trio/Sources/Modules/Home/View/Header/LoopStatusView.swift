@@ -66,11 +66,25 @@ struct LoopStatusView: View {
 
                 if let determination = state.determinationsFromPersistence.first {
                     // The readable Boost summary that leads the Nightscout reason, one part per line.
-                    if let at = determination.deliverAt, let record = BoostRecordStore.shared.record(deliverAt: at) {
+                    let record = BoostRecordStore.shared.record(deliverAt: determination.deliverAt)
+                    if let record {
                         Text("Boost").bold().padding(.top)
                         ForEach(
                             record.summary(delivered: determination.enacted, mmol: state.units == .mmolL)
                                 .components(separatedBy: " | "),
+                            id: \.self
+                        ) { line in
+                            Text(line)
+                                .font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    // Heart rate and steps as Boost last read them (refreshed every few minutes, stale after 30).
+                    if let snap = BoostActivityStore.shared.snapshot, Date().timeIntervalSince(snap.updatedAt) <= 1800 {
+                        Text("Heart Rate and Steps").bold().padding(.top)
+                        ForEach(
+                            snap.displayLines(activityPct: record?.isf.activityPct, dosing: record?.mode == "active"),
                             id: \.self
                         ) { line in
                             Text(line)
