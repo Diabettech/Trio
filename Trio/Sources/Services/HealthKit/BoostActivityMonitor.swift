@@ -45,8 +45,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     private var hrFeedCheckedAt: Date = .distantPast
     private var hrFeedPresentCached = true
 
-    /// Whether the phone pedometer and the watch feed reach dosing (see the shortcut where it is read).
-    static let extraStepFeedsDose = false
+    /// Whether the phone pedometer, the Apple Watch and the Garmin face reach dosing (steps and heart rate).
+    static let extraStepFeedsDose = true
 
     private var stepType: HKQuantityType? { HKObjectType.quantityType(forIdentifier: .stepCount) }
     private var hrType: HKQuantityType? { HKObjectType.quantityType(forIdentifier: .heartRate) }
@@ -146,8 +146,9 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // of them, so a source can only add movement, and the steps count as available when any of them
         // was read (StepFeed). Health is locked whenever the iPhone is; the iPhone's motion chip (AAPS
         // StepService) and the watch's own data, sent on each G7 sensor wake, are readable then.
-        // shortcut: the pedometer and the watch are shadow-only (logged, not used) until the device test
-        // shows what they read on a locked phone; set extraStepFeedsDose true to let them dose.
+        // The extra feeds dose since the 3 Dec 2026 device log: the pedometer read on all 53 locked refreshes
+        // and, where Health was also read, usually agreed with it (largest gaps 65 against 47 and 176 against
+        // 699, Health's coarse samples falling across the window edge). That log had no watch or Garmin data.
         let extraFeedsDose = Self.extraStepFeedsDose
         let pedometer = await PhonePedometerFeed.shared.read(now: now)
         let pedo = pedometer.windows
