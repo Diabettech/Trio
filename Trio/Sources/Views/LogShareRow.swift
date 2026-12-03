@@ -1,3 +1,4 @@
+import MessageUI
 import SwiftUI
 
 struct LogShareRow: View {
@@ -5,6 +6,8 @@ struct LogShareRow: View {
     var footnote: LocalizedStringKey?
     let kinds: [LogExport.Kind]
     let logExport: LogExport?
+    /// Opens Mail to this address with the logs attached; the share sheet is used when Mail is not set up.
+    var recipient: String?
 
     @State private var showKinds = false
     @State private var showDays = false
@@ -69,8 +72,17 @@ struct LogShareRow: View {
         // item: hands the file to the sheet; isPresented: could build it before file was set and share nothing
         .sheet(item: $sharedFile, onDismiss: discardFile) { shared in
             // The share sheet takes seconds to build on device; keep the spinner until it shows
-            ShareSheet(activityItems: [shared.url])
-                .onAppear { isPreparing = false }
+            Group {
+                // An unreadable zip takes the share sheet rather than an email with nothing attached.
+                if let recipient, MFMailComposeViewController.canSendMail(), let data = try? Data(contentsOf: shared.url) {
+                    LogMailView(recipient: recipient, fileName: shared.url.lastPathComponent, data: data)
+                        // A swipe would close Mail without its Cancel and draft prompt.
+                        .interactiveDismissDisabled()
+                } else {
+                    ShareSheet(activityItems: [shared.url])
+                }
+            }
+            .onAppear { isPreparing = false }
         }
         .alert("Could not prepare logs", isPresented: $showError) {
             Button("OK", role: .cancel) {}
@@ -111,6 +123,35 @@ struct LogShareRow: View {
         self.file = nil
         Task.detached(priority: .utility) {
             LogExport.discard(file)
+        }
+    }
+}
+
+private struct LogMailView: UIViewControllerRepresentable {
+    let recipient: String
+    let fileName: String
+    let data: Data
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> MFMailComposeViewController {
+        let mail = MFMailComposeViewController()
+        mail.mailComposeDelegate = context.coordinator
+        mail.setToRecipients([recipient])
+        mail.setSubject("Trio logs")
+        mail.addAttachmentData(data, mimeType: "application/zip", fileName: fileName)
+        return mail
+    }
+
+    func updateUIViewController(_: MFMailComposeViewController, context _: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(dismiss: dismiss) }
+
+    final class Coordinator: NSObject, MFMailComposeViewControllerDelegate {
+        let dismiss: DismissAction
+        init(dismiss: DismissAction) { self.dismiss = dismiss }
+
+        func mailComposeController(_: MFMailComposeViewController, didFinishWith _: MFMailComposeResult, error _: Error?) {
+            dismiss()
         }
     }
 }

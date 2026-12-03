@@ -33,6 +33,15 @@ struct ReportProblemView: View {
                     kinds: state.logKinds,
                     logExport: state.logExport
                 )
+
+                // Boost problems go to Diabettech, which holds the ICO registration for the data (AAPS b1e916991e).
+                LogShareRow(
+                    title: "Email Logs to Diabettech (Boost)",
+                    footnote: "Opens Mail to Boost@diabettech.com with your logs attached. Use this for problems with Boost.",
+                    kinds: state.logKinds,
+                    logExport: state.logExport,
+                    recipient: "Boost@diabettech.com"
+                )
             }
             .listRowBackground(Color.chart)
 
