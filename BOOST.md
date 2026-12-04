@@ -71,6 +71,32 @@ Trio/Sources/Services/HealthKit/BoostActivityMonitor.swift  ← steps + HR → s
 
 For sleep/night features to work, grant **Health** read access (steps + heart rate) when prompted; until then they are silently inert.
 
+## Steps and heart rate
+
+Boost uses steps to decide whether you are active or sitting still, and heart rate to check that decision when Heart Rate Integration is on. Apple Health cannot be read while the iPhone is locked, so from 3 December 2026 (commit `d4759a31a`) Boost also reads three sources that work on a locked phone, and takes the largest step count of all the sources it can read:
+
+| Source | What you need | Where to turn it on |
+|---|---|---|
+| iPhone motion sensor | Motion & Fitness access for Trio | Allow it when Trio asks; nothing else to set |
+| Apple Watch | The Trio watch app, which is part of the Trio build; no separate app. It installs on a paired watch with Trio while the Watch app's automatic install is on (the iOS default), otherwise from the Watch app's list of available apps | Settings → Devices → Smart Watch → Apple Watch → Heart Rate and Steps from Watch (off by default) |
+| Garmin | The Boost watch face (`tim2000s/BoostGarmin`, branch `trio`, built with `monkey-trio.jungle`), sideloaded to the watch | Settings → Devices → Smart Watch → Garmin: Add Device, then Configure Device Apps → Watchface Selection: Boost |
+
+What the step counts do, at the default settings (Boost Exercise — Steps):
+
+- Active: more than 420 steps in 5 minutes, 800 in 15, 1,200 in 30 or 1,800 in 60. Insulin is lowered to the activity profile (80%) and meal detection is held back while you move.
+- Inactive: fewer than 500 steps in 60 minutes, in the daytime, awake and outside a lie-in, with the Boost gate open (Boost in Active mode). Insulin is raised to the inactivity profile (130%). With Heart Rate Integration on, the raise also needs a usable heart rate in zone 1.
+- Steps that cannot be read on any source leave the profile at 100% (`stepsUnknown`).
+
+How each source behaves:
+
+- iPhone: counts while the phone is with you. A phone left on a desk while you walk reads 0 steps and can allow the inactivity raise, as AAPS's phone step counter does.
+- Apple Watch: steps from the watch's motion sensor, heart rate from the watch's own health data. With a G7 and "Read on Apple Watch" on, the sensor wakes the watch app about every 5 minutes and it sends each time; without that it sends a few times an hour. Boost ignores watch steps more than 10 minutes old. Watch steps always count towards Active, but they make the steps readable for the inactivity raise only while the watch is worn and counting with its motion sensor. Watch heart rate is used when Apple Health has none. Not yet tested on a real watch: the developer has no Apple Watch, and logs from anyone who tries it are wanted.
+- Garmin: the face sends heart rate and its daily step counter every 5 minutes. Its heart rate is used straight away when neither Apple Health nor an Apple Watch has one. Steps are used only after the face has sent for an unbroken hour, so a walk out of Bluetooth range is not read as sitting still. Wear one Garmin: on 4 December 2026, with two worn, a Garmin Connect sync raised the face's counter by about 5,900 steps at once, and the jump read as an hour of activity.
+
+Where to see it: tap the loop circle at the top of the Home screen. The Heart Rate and Steps section shows the latest heart rate, the steps in the last 30 and 60 minutes, the activity state and its effect on insulin. The Boost section above it says what Boost decided and names the setting that decided it. With Boost in Active mode, the lock-screen Live Activity shows Boost's meal phase and dose in a few words.
+
+Turning a source off: switch it off where it was turned on. The way back for the whole change is setting `BoostActivityMonitor.extraStepFeedsDose` to false, which keeps the sources visible in the log (`feeds=shadow`) but out of dosing.
+
 ## Settings
 
 Under **Settings → Features**, the Boost sections are:
