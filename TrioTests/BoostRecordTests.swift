@@ -59,7 +59,7 @@ import Testing
         let s = record(smb: 1.0, v1: 2.0, state: "COMMITTED", doser: "v6", limit: .committedCap, limitU: 1.0)
             .summary(delivered: true, mmol: false)
         #expect(s.hasPrefix(
-            "Gave 1.00 U now + 3.50 U/h for 30 min. Meal under way. The meal-dose limit of 1.00 U (standard dose would be 2.00 U)."
+            "Gave 1.00 U now + 3.50 U/h for 30 min. Meal under way. The meal-dose limit of 1.00 U (setting: Committed cap (U)) (standard dose would be 2.00 U)."
         ))
         #expect(s.contains("| Glucose: 195 ↑ +15/5min, heading to 331 |"))
         #expect(s.contains("| Insulin: IOB 5.1 U, COB 81 g |"))
@@ -76,7 +76,7 @@ import Testing
         #expect(
             s
                 .contains(
-                    "Watching a rise. Held back after a recent low (standard dose would be 0.40 U). Raised to 130% for low activity."
+                    "Watching a rise. Held back after a recent low (standard dose would be 0.40 U). Raised to 130% for low activity (setting: Inactivity profile %)."
                 )
         )
         #expect(s.contains("Glucose: 10.8 ↑ +0.8/5min, heading to 18.4"))
@@ -145,7 +145,12 @@ import Testing
     @Test("No SMB says why, and V1 dosing at night is not called a meal phase") func summaryNoSmb() {
         let s = record(smb: 0, v1: 0.3, state: "IDLE", doser: "v1", limit: .nightMode)
             .summary(delivered: true, mmol: false)
-        #expect(s.hasPrefix("No extra insulin + 3.50 U/h for 30 min: night mode. Night or sleep rules (standard dosing)."))
+        #expect(
+            s
+                .hasPrefix(
+                    "No extra insulin + 3.50 U/h for 30 min: night mode (setting: Boost Night Mode). Night or sleep rules (standard dosing)."
+                )
+        )
         #expect(!s.contains("standard dose would be"))
     }
 
@@ -249,6 +254,57 @@ import Testing
         #expect(a.hash.count == 16)
         p.boostDynIsfVelocity = 50
         #expect(BoostRecord.settingsSnapshot(p).hash != a.hash)
+    }
+
+    @Test("Each limit a user can change names its setting by the title on Trio's settings screens") func settingNames() {
+        #expect(BoostLimit.committedCap.words(limitU: 1) == "The meal-dose limit of 1.00 U (setting: Committed cap (U))")
+        #expect(BoostLimit.confirmedCap.words(limitU: 2.5) == "The meal-dose limit of 2.50 U (setting: Confirmed cap (U))")
+        #expect(
+            BoostLimit.maxIobHeadroom.words(limitU: nil) ==
+                "Insulin on board at Boost's limit (settings: Boost max IOB (U), or Maximum Insulin on Board (IOB) if lower)"
+        )
+        #expect(
+            BoostLimit.cumulative60m.words(limitU: 8) ==
+                "The hourly SMB limit of 8.00 U reached (setting: Cumulative SMB cap / 60 min (U))"
+        )
+        #expect(BoostLimit.nightMode.words(limitU: nil) == "Night mode (setting: Boost Night Mode)")
+        #expect(
+            BoostLimit.lgsThreshold.words(limitU: nil, lgsThreshold: "84") ==
+                "Glucose below or predicted below the suspend level (setting: Minimum Safety Threshold, 84, or higher from the target)"
+        )
+        #expect(
+            BoostRaise.inactivity
+                .words(activityPct: 120) == "Raised to 120% for low activity (setting: Inactivity profile %)"
+        )
+        // No screen decides these, so they keep their wording.
+        for limit in [BoostLimit.v6Brake, .trancheHold, .v6Sizing, .lowSuspend, .predictedLow, .nonMealCap] {
+            #expect(limit.settingWords == nil)
+            #expect(!limit.words(limitU: 1).contains("setting"))
+        }
+    }
+
+    @Test("Only V1's below-threshold suspend is lgs_threshold; its other zero temps stay low_suspend") func lgsThreshold() {
+        // V1's reason from the 3 Dec 2026 device log.
+        let below = "minPredBG 108, minGuardBG 57 (UAM), IOBpredBG 57; minGuardBG 57 (UAM) < 84lowSuspend=1;  Boost V1 tier NONE"
+        #expect(BoostRecord.lowSuspendLimit(reason: below) == .lgsThreshold)
+        #expect(BoostRecord.lowSuspendLimit(reason: "minGuardBG 57 (UAM) < 84" + BoostV1Engine.lowSuspendTag) == .lgsThreshold)
+        #expect(
+            BoostRecord
+                .lowSuspendLimit(reason: "minGuardBG -12.5 (COB+UAM) < 72.5" + BoostV1Engine.lowSuspendTag) == .lgsThreshold
+        )
+        let eventual =
+            "minPredBG 70, minGuardBG 85 (IOB), IOBpredBG 90; Eventual BG 75 < 100, setting 30m zero temp. lowSuspend=1; "
+        #expect(BoostRecord.lowSuspendLimit(reason: eventual) == .lowSuspend)
+        #expect(BoostRecord.lowSuspendLimit(reason: "Eventual BG 30 < 100, naive_eventualBG < 40. lowSuspend=1; ") == .lowSuspend)
+
+        var r = record(smb: 0, v1: 0, state: "IDLE", doser: "v1", limit: .lgsThreshold)
+        r.dose.tempRateUh = 0
+        r.limits.lgsThresholdMgdl = 84
+        #expect(r.summary(delivered: true, mmol: false).hasPrefix(
+            "Stopped insulin: glucose below or predicted below the suspend level (setting: Minimum Safety Threshold, 84 mg/dL, or higher from the target)."
+        ))
+        #expect(r.summary(delivered: true, mmol: true).contains("Minimum Safety Threshold, 4.7 mmol/L, or higher"))
+        #expect(r.liveActivityLine(deliveredU: 0)?.dose == "No extra bolus · Low predicted")
     }
 
     @Test("The heart rate and steps lines say what the activity changed") func activityLines() {

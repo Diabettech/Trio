@@ -18,6 +18,7 @@ extension BoostRecord {
         .confirmedCap: "Meal limit",
         .nonMealCap: "Standard dose until a meal",
         .lowSuspend: "Low predicted",
+        .lgsThreshold: "Low predicted",
         .predictedLow: "Low predicted",
         .postRescue: "After a low",
         .smbOff: "SMBs off",

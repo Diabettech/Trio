@@ -1128,7 +1128,7 @@ final class OpenAPS {
                     recLimit = .sleep
                     det.reason += " V6 suppressed (SLEEPING) — base SMB stands;"
                 } else if v1LowSuspend {
-                    recLimit = .lowSuspend
+                    recLimit = BoostRecord.lowSuspendLimit(reason: det.reason)
                     det.reason += " V6 override skipped (V1 low suspend);"
                 } else if !boostActive {
                     recLimit = recClosedBy ?? .nightWindow

@@ -80,6 +80,8 @@ struct BoostRecord: JSON, Equatable {
         var confirmedCapU: Double
         var smb60mU: Double
         var cumulativeCapU: Double
+        /// The Minimum Safety Threshold setting; V1 suspends at it or higher from the target.
+        var lgsThresholdMgdl: Double?
     }
 
     struct Ml: JSON, Equatable {
@@ -105,6 +107,7 @@ enum BoostLimit: String, CaseIterable {
     case cumulative60m = "cumulative_60m"
     case trancheHold = "tranche_hold"
     case lowSuspend = "low_suspend"
+    case lgsThreshold = "lgs_threshold"
     case predictedLow = "predicted_low"
     case v6Brake = "v6_brake"
     case sleep
@@ -126,9 +129,32 @@ enum BoostLimit: String, CaseIterable {
         }
     }
 
-    /// Words for the headline.
-    func words(limitU: Double?) -> String {
+    /// The settings that decide this limit, by their titles on Trio's settings screens. Only limits a user can
+    /// change on a screen are named, so brakes, the confirm hold and meal sizing have none.
+    var settingWords: String? {
+        switch self {
+        case .committedCap: return "setting: Committed cap (U)"
+        case .confirmedCap: return "setting: Confirmed cap (U)"
+        // V6's IOB ceiling is min(Boost max IOB, Max IOB), so either can be the one that binds.
+        case .maxIobHeadroom: return "settings: Boost max IOB (U), or Maximum Insulin on Board (IOB) if lower"
+        case .cumulative60m: return "setting: Cumulative SMB cap / 60 min (U)"
+        case .nightMode: return "setting: Boost Night Mode"
+        default: return nil
+        }
+    }
+
+    /// Words for the headline. `lgsThreshold` is the Minimum Safety Threshold as the reader's units show it.
+    func words(limitU: Double?, lgsThreshold: String? = nil) -> String {
         let u = limitU.map { " of " + BoostRecordText.units($0) + " U" } ?? ""
+        if self == .lgsThreshold {
+            // V1 suspends at the higher of the setting and min_bg - 0.5 * (min_bg - 40).
+            let value = lgsThreshold.map { ", " + $0 } ?? ""
+            return "Glucose below or predicted below the suspend level (setting: Minimum Safety Threshold\(value), or higher from the target)"
+        }
+        return base(u) + (settingWords.map { " (" + $0 + ")" } ?? "")
+    }
+
+    private func base(_ u: String) -> String {
         switch self {
         case .none: return "The full calculated amount"
         case .v6Sizing: return "Boost's meal sizing"
@@ -139,7 +165,8 @@ enum BoostLimit: String, CaseIterable {
         case .maxIobHeadroom: return "Insulin on board at Boost's limit\(u)"
         case .cumulative60m: return "The hourly SMB limit\(u) reached"
         case .trancheHold: return "Part held to see if the rise continues"
-        case .lowSuspend,
+        case .lgsThreshold,
+             .lowSuspend,
              .predictedLow: return "Low predicted"
         case .v6Brake: return "Boost's brakes"
         case .lieIn,
@@ -163,7 +190,7 @@ enum BoostRaise: String {
 
     func words(activityPct: Double) -> String {
         switch self {
-        case .inactivity: return "Raised to \(Int(activityPct.rounded()))% for low activity"
+        case .inactivity: return "Raised to \(Int(activityPct.rounded()))% for low activity (setting: Inactivity profile %)"
         case .brakeFloor: return "The brake floor raised it"
         case .velocityBudget: return "The high-glucose hold raised it"
         case .primerBolus,
@@ -222,6 +249,16 @@ extension BoostRecord {
         }
     }
 
+    /// V1's zero temp for a low names the suspend threshold only on the branch where glucose or minGuardBG is
+    /// below it, which writes "minGuardBG <x> (<src>) < <y>" straight before the tag. Its other tagged zero temps
+    /// (eventual glucose below target, a low temp at rate 0) stay low_suspend.
+    static func lowSuspendLimit(reason: String) -> BoostLimit {
+        let pattern = #"minGuardBG -?[0-9.]+ \([^)]*\) < -?[0-9.]+"# + NSRegularExpression.escapedPattern(
+            for: BoostV1Engine.lowSuspendTag
+        )
+        return reason.range(of: pattern, options: .regularExpression) != nil ? .lgsThreshold : .lowSuspend
+    }
+
     /// A confirm tranche that held part of the dose names the hold, but only over a limit from sizing V6's
     /// dose; SMB off, the hourly limit, night mode and the SMB interval stay named, since they decided it.
     static func withTrancheHold(_ limit: BoostLimit, fromDose: Bool, trancheRan: Bool, confirmed: Bool, heldU: Double)
@@ -246,7 +283,10 @@ extension BoostRecord {
         let verb = delivered ? "Gave" : "Proposes"
         let limit = BoostLimit(rawValue: dose.limitedBy) ?? .none
         let phase = BoostRecord.phaseWords(state: meal?.state, doser: dose.doser)
-        var why = limit.words(limitU: dose.limitU)
+        var why = limit.words(
+            limitU: dose.limitU,
+            lgsThreshold: limits.lgsThresholdMgdl.map { g($0) + (mmol ? " mmol/L" : " mg/dL") }
+        )
         if limit == .trancheHold, let held = dose.heldU {
             why = "\(BoostRecordText.units(held)) U held to see if the rise continues"
         }
@@ -263,6 +303,8 @@ extension BoostRecord {
         var headline: String
         if dose.proposedSmbU > 0 {
             headline = "\(verb) \(BoostRecordText.units(dose.proposedSmbU)) U now\(temp). \(phase). \(why)."
+        } else if limit == .lgsThreshold {
+            headline = "Stopped insulin: \(why.prefix(1).lowercased() + why.dropFirst())."
         } else if limit == .lowSuspend || limit == .predictedLow, (dose.tempRateUh ?? 1) == 0 {
             headline = "Stopped insulin: low predicted."
         } else {
@@ -464,7 +506,8 @@ extension OpenAPS {
                 committedCapU: dbl(preferences.boostV5CommittedCapU),
                 confirmedCapU: dbl(preferences.boostV5ConfirmedCapU),
                 smb60mU: recentSmb60,
-                cumulativeCapU: dbl(preferences.boostCumulativeSmbCap60Min)
+                cumulativeCapU: dbl(preferences.boostCumulativeSmbCap60Min),
+                lgsThresholdMgdl: dbl(profile.thresholdSetting)
             ),
             ml: det.boostV1.map { .init(hypoRisk: $0.mlHypoRisk, mealLikely: $0.mlMealLikely) },
             steps: snap.map { .init(available: $0.stepsAvailable, last60: $0.steps60min.map { Int($0) }) },
