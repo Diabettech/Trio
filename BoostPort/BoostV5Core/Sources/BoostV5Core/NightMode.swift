@@ -77,7 +77,7 @@ public struct NightModeInputs: Equatable, Sendable {
         cob: Double,
         activeTempTargetMgdl: Double?,
         sleepActive: Bool,
-        sleepInActive: Bool = false,
+        sleepInActive: Bool,
         config: NightModeConfig
     ) {
         self.nowMinuteOfDay = nowMinuteOfDay

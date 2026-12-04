@@ -129,7 +129,9 @@ final class MealSessionLockTests: XCTestCase {
             maxDelta: 4, minGuardBg: 150, minGuardThreshold: 80, deltaHistory: [4, 4, 4],
             iob: 1, maxIob: 10, baseInsulinReq: 2, roundSmbTo: 0.05, enableSmbPreChecks: true,
             mlHypoRisk: nil, mlMealLikely: 0.9, recentLowBg: 120, cumulativeRise30min: 60, hour: 12,
-            exerciseActive: false, inPostExerciseWindow: false, nowMs: at(30)
+            exerciseActive: false, inPostExerciseWindow: false, asleep: false, postRescueWindow: false, v1WouldDoseU: nil,
+            nowMs: at(30),
+            profileSwitched: false, pumpDisconnected: false, mealAnnounced: false
         )
         let locked = MealHypothesisState(
             state: .observing, ageCycles: 3, maxScoreInObserving: 0.7,

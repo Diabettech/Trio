@@ -140,7 +140,8 @@ final class ComposedFloorTests: XCTestCase {
             iob: 0.3, maxIob: 6, baseInsulinReq: 0.8, roundSmbTo: 0.05, enableSmbPreChecks: true,
             mlHypoRisk: nil, mlMealLikely: 0.5, recentLowBg: 200, cumulativeRise30min: 3, hour: 13,
             exerciseActive: false, inPostExerciseWindow: false, asleep: false,
-            postRescueWindow: false, v1WouldDoseU: 2.0, composedFloorActive: composedFloorActive
+            postRescueWindow: false, v1WouldDoseU: 2.0, composedFloorActive: composedFloorActive,
+            profileSwitched: false, pumpDisconnected: false, mealAnnounced: false
         )
     }
 
@@ -193,7 +194,8 @@ final class ComposedFloorTests: XCTestCase {
                 iob: 0.3, maxIob: 6, baseInsulinReq: 2.0, roundSmbTo: 0.05, enableSmbPreChecks: true,
                 mlHypoRisk: nil, mlMealLikely: 0.7, recentLowBg: 200, cumulativeRise30min: 60, hour: 13,
                 exerciseActive: false, inPostExerciseWindow: false, asleep: false,
-                postRescueWindow: false, v1WouldDoseU: 2.0, composedFloorActive: active
+                postRescueWindow: false, v1WouldDoseU: 2.0, composedFloorActive: active,
+                profileSwitched: false, pumpDisconnected: false, mealAnnounced: false
             )
         }
         let off = BoostV5Engine.decide(strong(false), persisted: V5PersistedState(mealHypothesis: committed()))

@@ -52,8 +52,9 @@ final class BoostGateTests: XCTestCase {
         XCTAssertTrue(s.detectorAsleep)
         // The inactivity raise is excluded through the classifier's `asleep` input.
         let r = ActivityClassifier.classify(ActivityInputs(
-            steps5: 0, steps15: 0, steps30: 0, steps60: 0, avgHeartRate: 0,
-            asleep: s.detectorAsleep, thresholds: ActivityThresholds()
+            steps5: 0, steps15: 0, steps30: 0, steps60: 0, avgHeartRate: 0, inNightWindow: false,
+            asleep: s.detectorAsleep, sleepInActive: false, raiseGateOpen: true, stepsAvailable: true,
+            thresholds: ActivityThresholds()
         ))
         XCTAssertNotEqual(r.state, .inactive)
     }
@@ -130,14 +131,28 @@ final class BoostGateTests: XCTestCase {
     func testPreMealTargetAppliesOnlyOutsideNightAwakeNoTtOutsidePostRescue() {
         XCTAssertNil(
             MealTimeLearner
-                .preMealTargetBlock(inNightWindow: false, sleepState: .awake, tempTargetActive: false, postRescueWindow: false)
+                .preMealTargetBlock(
+                    inNightWindow: false,
+                    sleepState: .awake,
+                    tempTargetActive: false,
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
+                )
         )
     }
 
     func testPreMealTargetBlockedReasons() {
         XCTAssertEqual(
             MealTimeLearner
-                .preMealTargetBlock(inNightWindow: true, sleepState: .awake, tempTargetActive: false, postRescueWindow: false),
+                .preMealTargetBlock(
+                    inNightWindow: true,
+                    sleepState: .awake,
+                    tempTargetActive: false,
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
+                ),
             "night window"
         )
         XCTAssertEqual(
@@ -146,7 +161,9 @@ final class BoostGateTests: XCTestCase {
                     inNightWindow: false,
                     sleepState: .sleeping,
                     tempTargetActive: false,
-                    postRescueWindow: false
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
                 ),
             "asleep"
         )
@@ -156,19 +173,59 @@ final class BoostGateTests: XCTestCase {
                     inNightWindow: false,
                     sleepState: .preSleep,
                     tempTargetActive: false,
-                    postRescueWindow: false
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
                 ),
             "asleep"
         )
         XCTAssertEqual(
             MealTimeLearner
-                .preMealTargetBlock(inNightWindow: false, sleepState: .awake, tempTargetActive: true, postRescueWindow: false),
+                .preMealTargetBlock(
+                    inNightWindow: false,
+                    sleepState: .awake,
+                    tempTargetActive: true,
+                    overrideTargetActive: false,
+                    postRescueWindow: false,
+                    inPostExerciseRecovery: false
+                ),
             "temp target"
         )
         XCTAssertEqual(
             MealTimeLearner
-                .preMealTargetBlock(inNightWindow: false, sleepState: .awake, tempTargetActive: false, postRescueWindow: true),
+                .preMealTargetBlock(
+                    inNightWindow: false,
+                    sleepState: .awake,
+                    tempTargetActive: false,
+                    overrideTargetActive: false,
+                    postRescueWindow: true,
+                    inPostExerciseRecovery: false
+                ),
             "post-rescue"
+        )
+    }
+
+    // C13 gap 1: AAPS withholds the pre-meal target in the post-exercise recovery window
+    // (OpenAPSBoostPlugin `inRecovery`); Trio checked only exercise.
+    func testPreMealTargetBlockedInPostExerciseRecovery() {
+        XCTAssertEqual(
+            MealTimeLearner.preMealTargetBlock(
+                inNightWindow: false, sleepState: .awake, tempTargetActive: false, overrideTargetActive: false,
+                postRescueWindow: false, inPostExerciseRecovery: true
+            ),
+            "recovery"
+        )
+    }
+
+    // C13 gap 2: a Trio override target is the person's own target, as a temp target is in AAPS, and
+    // was replaced by 72 mg/dL.
+    func testPreMealTargetBlockedUnderAnOverrideTarget() {
+        XCTAssertEqual(
+            MealTimeLearner.preMealTargetBlock(
+                inNightWindow: false, sleepState: .awake, tempTargetActive: false, overrideTargetActive: true,
+                postRescueWindow: false, inPostExerciseRecovery: false
+            ),
+            "override target"
         )
     }
 
@@ -193,7 +250,8 @@ final class BoostGateTests: XCTestCase {
         // Default thresholds: steps15 900 > 800 is ACTIVE; steps60 40 < 400 is the inactivity branch.
         return ActivityInputs(
             steps5: 0, steps15: stepsActive ? 900 : 0, steps30: 0, steps60: stepsActive ? 0 : 40,
-            avgHeartRate: avgHr, raiseGateOpen: raiseGateOpen, thresholds: t
+            avgHeartRate: avgHr, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: raiseGateOpen,
+            stepsAvailable: true, thresholds: t
         )
     }
 

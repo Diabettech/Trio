@@ -280,13 +280,13 @@ public struct V1Inputs {
         meal: V1MealData,
         microBolusAllowed: Bool,
         currentTime: Double,
-        flatBGsDetected: Bool = false,
-        ml: V1MlModels = V1MlModels(),
-        recentSmbVolume60Min: Double = 0,
-        cumulativeSmbCap60Min: Double = 1.5,
-        recentLowBG45Min: Double = 999,
-        timeSinceLastSmbMin: Double = 720,
-        postRescueTightRampCap: Double? = nil,
+        flatBGsDetected: Bool,
+        ml: V1MlModels,
+        recentSmbVolume60Min: Double,
+        cumulativeSmbCap60Min: Double,
+        recentLowBG45Min: Double,
+        timeSinceLastSmbMin: Double,
+        postRescueTightRampCap: Double?,
         calendar: Calendar = .current
     ) {
         self.glucoseStatus = glucoseStatus

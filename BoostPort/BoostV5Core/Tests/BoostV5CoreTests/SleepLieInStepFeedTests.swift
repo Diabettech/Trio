@@ -49,7 +49,7 @@ final class SleepPhoneStepSeriesTests: XCTestCase {
                     sleepHysteresisMin: 10, wakeHrHysteresisMin: 5, mlMealLikely: nil,
                     nowMs: t0 + Double(c * 5) * minute, autoBySleep: true,
                     stepsToday: 4000, stepsTodayPhone: c * 100, sleepInStepsThreshold: 250,
-                    sleepInWindowMin: 120, hrFeedPresent: false
+                    sleepInWindowMin: 120, hrFeedPresent: false, stepsAvailable: true
                 ),
                 state
             )

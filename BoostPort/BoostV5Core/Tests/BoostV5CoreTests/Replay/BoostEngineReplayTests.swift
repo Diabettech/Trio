@@ -67,19 +67,20 @@ final class BoostEngineReplayTests: XCTestCase {
                     eventualBg: eventualBg, targetBg: target, maxDelta: maxDelta,
                     minGuardBg: minGuardBg, minGuardThreshold: 70,
                     deltaHistory: Array(recentDeltas), iob: iob, maxIob: maxIob,
-                    baseInsulinReq: baseInsulinReq, roundSmbTo: 0.05, enableSmbPreChecks: true,
+                    baseInsulinReq: baseInsulinReq, roundSmbTo: 0.05, enableSmbPreChecks: true, mlHypoRisk: nil,
                     recentLowBg: recentLowBg, cumulativeRise30min: cumulativeRise30min,
-                    hour: hourOfDay(epoch), exerciseActive: false, inPostExerciseWindow: false,
+                    hour: hourOfDay(epoch), exerciseActive: false, inPostExerciseWindow: false, asleep: false,
                     // 2026-09 opt-in dosing levers. Off by default so the baseline replay is
                     // unchanged; BOOST_REPLAY_LEVERS=1 turns them all on so the paths they add are
                     // exercised over the same real trajectories. The engine's own gates still
                     // decide whether any of them fires on a given cycle.
-                    aggressiveEarlyConfirmEnabled: levers,
+                    aggressiveEarlyConfirmEnabled: levers, postRescueWindow: false, v1WouldDoseU: nil,
                     velocityBudgetActive: levers,
                     primerCapU: levers ? 0.6 : 0,
                     primerUseTempBasal: false,
-                    nowMs: Double(epoch) * 1000,
-                    timeJumpMinutes: timeJump
+                    nowMs: Double(epoch) * 1000, profileSwitched: false, pumpDisconnected: false,
+                    timeJumpMinutes: timeJump,
+                    mealAnnounced: false
                 )
 
                 let decision = BoostV5Engine.decide(inputs, persisted: persisted)
@@ -127,6 +128,9 @@ final class BoostEngineReplayTests: XCTestCase {
     /// Console/columns mix mmol and mg/dL. Values < 25 are treated as mmol and scaled ×18.
     private func normalizedMgdl(_ v: Double?) -> Double? {
         guard let v, v > 0 else { return nil }
+        // Pre-existing fixture heuristic in a replay harness that skips without fixtures; the core has no
+        // conversion constant to use, so the mmol factor stays inline here.
+        // nosemgrep: inline-mmol-conversion
         return v < 25 ? v * 18.0 : v
     }
 

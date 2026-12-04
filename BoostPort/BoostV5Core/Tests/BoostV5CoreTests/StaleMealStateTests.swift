@@ -20,7 +20,9 @@ final class StaleMealStateTests: XCTestCase {
             maxDelta: 3, minGuardBg: 120, minGuardThreshold: 80, deltaHistory: [3, 3, 3],
             iob: 0.5, maxIob: 10, baseInsulinReq: 1.5, roundSmbTo: 0.05, enableSmbPreChecks: true,
             mlHypoRisk: nil, mlMealLikely: 0.6, recentLowBg: 120, cumulativeRise30min: 18, hour: 12,
-            exerciseActive: false, inPostExerciseWindow: false, nowMs: now
+            exerciseActive: false, inPostExerciseWindow: false, asleep: false, postRescueWindow: false, v1WouldDoseU: nil,
+            nowMs: now,
+            profileSwitched: false, pumpDisconnected: false, mealAnnounced: false
         )
     }
 
@@ -89,7 +91,9 @@ final class StaleMealStateTests: XCTestCase {
             maxDelta: 8, minGuardBg: 150, minGuardThreshold: 80, deltaHistory: [6, 7, 8],
             iob: 0.5, maxIob: 10, baseInsulinReq: 2, roundSmbTo: 0.05, enableSmbPreChecks: true,
             mlHypoRisk: nil, mlMealLikely: 0.95, recentLowBg: 120, cumulativeRise30min: 60, hour: 12,
-            exerciseActive: false, inPostExerciseWindow: false, nowMs: now
+            exerciseActive: false, inPostExerciseWindow: false, asleep: false, postRescueWindow: false, v1WouldDoseU: nil,
+            nowMs: now,
+            profileSwitched: false, pumpDisconnected: false, mealAnnounced: false
         )
     }
 

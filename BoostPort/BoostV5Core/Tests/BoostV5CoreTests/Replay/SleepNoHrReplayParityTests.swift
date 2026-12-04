@@ -85,7 +85,7 @@ final class SleepNoHrReplayParityTests: XCTestCase {
                             wakeHrHysteresisMin: int(p, "wakeHyst") ?? 5, mlMealLikely: (c["meal"] as? NSNumber)?.doubleValue,
                             nowMs: Double(t), autoBySleep: true, stepsToday: int(c, "stepsToday") ?? -1,
                             sleepInStepsThreshold: int(p, "sleepInSteps") ?? 250, sleepInWindowMin: int(p, "sleepInMin") ?? 120,
-                            hrFeedPresent: feed[i]
+                            hrFeedPresent: feed[i], stepsAvailable: true
                         ),
                         state
                     )

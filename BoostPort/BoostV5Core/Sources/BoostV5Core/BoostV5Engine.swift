@@ -84,20 +84,20 @@ public struct V5Inputs {
         delta: Double, shortAvgDelta: Double, deltaAccl: Double, bg: Double, eventualBg: Double,
         targetBg: Double, maxDelta: Double, minGuardBg: Double, minGuardThreshold: Double,
         deltaHistory: [Double], iob: Double, maxIob: Double, baseInsulinReq: Double, roundSmbTo: Double,
-        enableSmbPreChecks: Bool, mlHypoRisk: Double? = nil, mlMealLikely: Double? = nil,
+        enableSmbPreChecks: Bool, mlHypoRisk: Double?, mlMealLikely: Double? = nil,
         riskAtProjectedIob: ((Double) -> Double)? = nil, recentLowBg: Double, cumulativeRise30min: Double,
-        hour: Int, exerciseActive: Bool, inPostExerciseWindow: Bool, asleep: Bool = false,
+        hour: Int, exerciseActive: Bool, inPostExerciseWindow: Bool, asleep: Bool,
         fastCarbConfirmEnabled: Bool = false, aggressiveEarlyConfirmEnabled: Bool = false,
         sensorQualityOk: Bool = true,
-        postRescueWindow: Bool = false, v1WouldDoseU: Double? = nil, composedFloorActive: Bool = false,
+        postRescueWindow: Bool, v1WouldDoseU: Double?, composedFloorActive: Bool = false,
         velocityBudgetActive: Bool = false,
         primerCapU: Double = 0, primerUseTempBasal: Bool = false, nowMs: Double = 0,
-        profileSwitched: Bool = false,
-        pumpDisconnected: Bool = false, loopSuspended: Bool = false, timeJumpMinutes: Double = 0.0,
+        profileSwitched: Bool,
+        pumpDisconnected: Bool, loopSuspended: Bool = false, timeJumpMinutes: Double = 0.0,
         aggressionUserKnob: Double = 1.0, hypoCautionUserKnob: Double = 1.0, sensitivityUserKnob: Double = 1.0,
         confirmedCapU: Double = SafetyGateConstants.maxConfirmedCommitDoseU,
         committedCapU: Double = SafetyGateConstants.maxCommittedDoseU,
-        mealAnnounced: Bool = false
+        mealAnnounced: Bool
     ) {
         self.delta = delta
         self.shortAvgDelta = shortAvgDelta
@@ -867,5 +867,35 @@ enum ComposedFloor {
             return min(flooredDose, v1)
         }
         return flooredDose
+    }
+}
+
+/// What the primer's temp-basal route does with the base engine's temp (AAPS `effectiveBaseTempRate`
+/// and `primerTbrAction`, a33752c9aa audit item 10). Applied in `OpenAPS` after the V6 override.
+public enum PrimerTempBasal {
+    public enum Action: Equatable, Sendable {
+        /// The base temp is below scheduled basal, a protective low or zero temp, and always wins.
+        case skipProtective
+        /// The base temp already runs at or above the primer rate, so the primer adds nothing.
+        case subsumed
+        /// Set the primer rate.
+        case apply
+    }
+
+    /// The base engine's temp: the returned rate when there is one, otherwise the temp still running,
+    /// since a determination with no rate leaves it in place. Nil when neither exists. Reading only
+    /// the returned rate missed a protective zero temp V1 was keeping, and the primer replaced it.
+    public static func effectiveBaseTempRate(
+        _ returnedRate: Decimal?,
+        runningRate: Decimal,
+        runningDurationMin: Int
+    ) -> Decimal? {
+        returnedRate ?? (runningDurationMin > 0 ? runningRate : nil)
+    }
+
+    public static func action(effectiveBaseRate: Decimal?, currentBasal: Decimal, primerRate: Decimal) -> Action {
+        guard let base = effectiveBaseRate else { return .apply }
+        if base < currentBasal { return .skipProtective }
+        return base >= primerRate ? .subsumed : .apply
     }
 }

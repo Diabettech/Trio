@@ -65,11 +65,13 @@ final class FrozenHrAndWakeNudgeTests: XCTestCase {
         var t = ActivityThresholds()
         t.hrIntegrationEnabled = true
         let stuck = ActivityInputs(
-            steps5: 0, steps15: 10, steps30: 0, steps60: 600, avgHeartRate: 124, thresholds: t
+            steps5: 0, steps15: 10, steps30: 0, steps60: 600, avgHeartRate: 124, inNightWindow: false, asleep: false,
+            sleepInActive: false, raiseGateOpen: true, stepsAvailable: true, thresholds: t
         )
         XCTAssertEqual(ActivityClassifier.classify(stuck).state, .resistance)
         let suppressed = ActivityInputs(
-            steps5: 0, steps15: 10, steps30: 0, steps60: 600, avgHeartRate: 0, thresholds: t
+            steps5: 0, steps15: 10, steps30: 0, steps60: 600, avgHeartRate: 0, inNightWindow: false, asleep: false,
+            sleepInActive: false, raiseGateOpen: true, stepsAvailable: true, thresholds: t
         )
         XCTAssertEqual(ActivityClassifier.classify(suppressed).state, .normal)
     }

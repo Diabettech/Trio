@@ -43,7 +43,7 @@ final class ActivityClassifierTests: XCTestCase {
     private func stepOnlyInputs(s5: Int, s15: Int, s30: Int, s60: Int) -> ActivityInputs {
         ActivityInputs(
             steps5: s5, steps15: s15, steps30: s30, steps60: s60,
-            avgHeartRate: 0,
+            avgHeartRate: 0, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true, stepsAvailable: true,
             thresholds: ActivityThresholds() // hrIntegrationEnabled defaults false
         )
     }
@@ -102,7 +102,8 @@ final class ActivityClassifierTests: XCTestCase {
         // Step-active (steps15 = 900) + high HR-fusion steps (≥300) + zone 4 (hr 140) → VIGOROUS.
         let inputs = ActivityInputs(
             steps5: 0, steps15: 900, steps30: 0, steps60: 0,
-            avgHeartRate: 140, thresholds: hrThresholds()
+            avgHeartRate: 140, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: hrThresholds()
         )
         let r = ActivityClassifier.classify(inputs)
         XCTAssertEqual(r.state, .vigorousAerobic)
@@ -118,7 +119,8 @@ final class ActivityClassifierTests: XCTestCase {
         t.activityPct = 55
         let inputs = ActivityInputs(
             steps5: 0, steps15: 900, steps30: 0, steps60: 0,
-            avgHeartRate: 160, thresholds: t // zone 5
+            avgHeartRate: 160, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: t // zone 5
         )
         let r = ActivityClassifier.classify(inputs)
         XCTAssertEqual(r.state, .vigorousAerobic)
@@ -130,7 +132,8 @@ final class ActivityClassifierTests: XCTestCase {
         // which produces the step-only ACTIVE effect.
         let inputs = ActivityInputs(
             steps5: 0, steps15: 900, steps30: 0, steps60: 0,
-            avgHeartRate: 100, thresholds: hrThresholds()
+            avgHeartRate: 100, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: hrThresholds()
         )
         let r = ActivityClassifier.classify(inputs)
         XCTAssertEqual(r.state, .active)
@@ -143,7 +146,8 @@ final class ActivityClassifierTests: XCTestCase {
         // → RESISTANCE: profile unchanged (100), target 160.
         let inputs = ActivityInputs(
             steps5: 500, steps15: 0, steps30: 0, steps60: 0,
-            avgHeartRate: 120, thresholds: hrThresholds()
+            avgHeartRate: 120, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: hrThresholds()
         )
         let r = ActivityClassifier.classify(inputs)
         XCTAssertEqual(r.state, .resistance)
@@ -157,7 +161,8 @@ final class ActivityClassifierTests: XCTestCase {
         // → HR-only RESISTANCE.
         let inputs = ActivityInputs(
             steps5: 0, steps15: 0, steps30: 0, steps60: 600,
-            avgHeartRate: 140, thresholds: hrThresholds()
+            avgHeartRate: 140, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: hrThresholds()
         )
         let r = ActivityClassifier.classify(inputs)
         XCTAssertEqual(r.state, .resistance)
@@ -172,7 +177,8 @@ final class ActivityClassifierTests: XCTestCase {
         // HR_ELEVATED with the inactivity raise withheld (AAPS 477e649338), where it was INACTIVE.
         let onInputs = ActivityInputs(
             steps5: 0, steps15: 0, steps30: 0, steps60: 100,
-            avgHeartRate: 100, thresholds: hrThresholds(stress: true)
+            avgHeartRate: 100, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: hrThresholds(stress: true)
         )
         let on = ActivityClassifier.classify(onInputs)
         XCTAssertNotEqual(on.state, .stress)
@@ -182,7 +188,8 @@ final class ActivityClassifierTests: XCTestCase {
 
         let offInputs = ActivityInputs(
             steps5: 0, steps15: 0, steps30: 0, steps60: 100,
-            avgHeartRate: 100, thresholds: hrThresholds(stress: false)
+            avgHeartRate: 100, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: hrThresholds(stress: false)
         )
         let off = ActivityClassifier.classify(offInputs)
         XCTAssertEqual(off.state, on.state) // identical with detection on or off
@@ -195,7 +202,8 @@ final class ActivityClassifierTests: XCTestCase {
         t.hrIntegrationEnabled = true
         let inputs = ActivityInputs(
             steps5: 0, steps15: 900, steps30: 0, steps60: 0,
-            avgHeartRate: 0, thresholds: t
+            avgHeartRate: 0, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true, stepsAvailable: true,
+            thresholds: t
         )
         let r = ActivityClassifier.classify(inputs)
         XCTAssertEqual(r.state, .active)
@@ -213,7 +221,8 @@ final class ActivityClassifierTests: XCTestCase {
         // steps60 = 600 keeps this off the inactivity path so the fusion result is what is tested.
         let inputs = ActivityInputs(
             steps5: 0, steps15: 64, steps30: 0, steps60: 600,
-            avgHeartRate: 110, thresholds: hrThresholds()
+            avgHeartRate: 110, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: hrThresholds()
         )
         let r = ActivityClassifier.classify(inputs)
         XCTAssertEqual(r.state, .resistance)
@@ -239,7 +248,8 @@ final class ActivityClassifierTests: XCTestCase {
         // raises the profile to 130% and adds insulin. At zone 3 that must not happen.
         let elevated = ActivityInputs(
             steps5: 0, steps15: 64, steps30: 0, steps60: 64,
-            avgHeartRate: 110, thresholds: hrThresholds()
+            avgHeartRate: 110, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: hrThresholds()
         )
         let r = ActivityClassifier.classify(elevated)
         XCTAssertEqual(r.state, .resistance)
@@ -250,7 +260,9 @@ final class ActivityClassifierTests: XCTestCase {
         // (Zone 2 used to as well; since AAPS 477e649338 it withholds the raise, tested below.)
         let calm = ActivityInputs(
             steps5: 0, steps15: 64, steps30: 0, steps60: 64,
-            avgHeartRate: 65, thresholds: hrThresholds()
+            avgHeartRate: 65, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true,
+            thresholds: hrThresholds()
         )
         let c = ActivityClassifier.classify(calm)
         XCTAssertEqual(c.state, .inactive)
@@ -264,7 +276,8 @@ final class ActivityClassifierTests: XCTestCase {
         t.hrIntegrationEnabled = false
         let inputs = ActivityInputs(
             steps5: 0, steps15: 64, steps30: 0, steps60: 64,
-            avgHeartRate: 110, thresholds: t
+            avgHeartRate: 110, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: true, thresholds: t
         )
         let r = ActivityClassifier.classify(inputs)
         XCTAssertEqual(r.state, .inactive)
@@ -305,7 +318,7 @@ final class ActivityClassifierTests: XCTestCase {
         // The point of keying on the clock: it holds with no HR, no detector state and no lie-in.
         var i = ActivityInputs(
             steps5: 0, steps15: 0, steps30: 0, steps60: 0,
-            avgHeartRate: 0, inNightWindow: true, asleep: false, sleepInActive: false,
+            avgHeartRate: 0, inNightWindow: true, asleep: false, sleepInActive: false, raiseGateOpen: true, stepsAvailable: true,
             thresholds: ActivityThresholds()
         )
         XCTAssertEqual(ActivityClassifier.classify(i).profilePercent, 100)
@@ -342,7 +355,8 @@ final class ActivityClassifierTests: XCTestCase {
     func testHrOnlyResistanceStillFiresWhenTheStepFeedIsUnavailable() {
         let i = ActivityInputs(
             steps5: 0, steps15: 0, steps30: 0, steps60: 0,
-            avgHeartRate: 140, stepsAvailable: false, thresholds: hrThresholds()
+            avgHeartRate: 140, inNightWindow: false, asleep: false, sleepInActive: false, raiseGateOpen: true,
+            stepsAvailable: false, thresholds: hrThresholds()
         )
         XCTAssertEqual(ActivityClassifier.classify(i).state, .resistance)
     }

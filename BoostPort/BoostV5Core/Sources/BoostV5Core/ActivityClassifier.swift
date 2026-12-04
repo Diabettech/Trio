@@ -135,11 +135,10 @@ public struct ActivityInputs: Equatable, Sendable {
     /// The Boost gate (`BoostGate.isOpen`, AAPS `boostActive`). Gates only the INACTIVE raise,
     /// the one outcome of the classification that adds insulin; exercise, resistance and the
     /// elevated-HR handling lower the profile or raise the target and run whatever it says
-    /// (AAPS a33752c9aa #11). Defaults open, which is the behaviour before 2026-10-08.
+    /// (AAPS a33752c9aa #11).
     public var raiseGateOpen: Bool
     /// The step counts were read (AAPS `StepFeed.available`). False when the feed is dark, where the
-    /// windows read 0 without meaning the person is still. Defaults true, the behaviour before
-    /// 2026-11-20.
+    /// windows read 0 without meaning the person is still.
     public var stepsAvailable: Bool
     public var thresholds: ActivityThresholds
 
@@ -149,11 +148,11 @@ public struct ActivityInputs: Equatable, Sendable {
         steps30: Int,
         steps60: Int,
         avgHeartRate: Double,
-        inNightWindow: Bool = false,
-        asleep: Bool = false,
-        sleepInActive: Bool = false,
-        raiseGateOpen: Bool = true,
-        stepsAvailable: Bool = true,
+        inNightWindow: Bool,
+        asleep: Bool,
+        sleepInActive: Bool,
+        raiseGateOpen: Bool,
+        stepsAvailable: Bool,
         thresholds: ActivityThresholds
     ) {
         self.steps5 = steps5

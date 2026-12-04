@@ -123,18 +123,24 @@ public enum MealTimeLearner {
     /// Why the learned pre-meal target must not apply this cycle, or nil when it may. The target
     /// lowers glucose targets in the hour before a learned meal time, and in AAPS it was applying
     /// while asleep and under a user's own temp target. It applies only outside the configured night
-    /// window, with the detector neither SLEEPING nor PRE_SLEEP, with no temp target and outside the
-    /// post-rescue window. Each block can only remove insulin.
+    /// window, with the detector neither SLEEPING nor PRE_SLEEP, with no temp target and no Trio
+    /// override target (Trio's other way of setting a target; AAPS has only temp targets), outside
+    /// the post-rescue window and outside the post-exercise recovery window (AAPS `inRecovery`).
+    /// Each block can only remove insulin.
     public static func preMealTargetBlock(
         inNightWindow: Bool,
         sleepState: SleepState,
         tempTargetActive: Bool,
-        postRescueWindow: Bool
+        overrideTargetActive: Bool,
+        postRescueWindow: Bool,
+        inPostExerciseRecovery: Bool
     ) -> String? {
         if inNightWindow { return "night window" }
         if sleepState == .sleeping || sleepState == .preSleep { return "asleep" }
         if tempTargetActive { return "temp target" }
+        if overrideTargetActive { return "override target" }
         if postRescueWindow { return "post-rescue" }
+        if inPostExerciseRecovery { return "recovery" }
         return nil
     }
 
