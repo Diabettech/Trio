@@ -1,5 +1,132 @@
 # Trio &nbsp;&nbsp;&nbsp;[![Discord](https://img.shields.io/discord/1020905149037813862?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.triodocs.org)
 
+## Boost in Trio
+
+This branch is Boost-in-Trio: Trio with the Boost meal logic from
+[Boost in AAPS](https://github.com/tim2000s/Boost) (6.3.3), maintained by Diabettech. It is not a
+release of, or supported by, the Trio project. You build it yourself and you are responsible for how
+you use it. [BOOST.md](BOOST.md) describes the port in detail, including how steps and heart rate are
+used and what differs from AAPS.
+
+### Settings
+
+The Boost settings are under Settings › Features. They do not appear in the settings search.
+
+| Where | What is there |
+|---|---|
+| Boost (V6) | Off, Shadow or Active. Shadow logs what Boost would have done and doses as plain Trio. |
+| Boost V6 Tuning | Aggression, Hypo Caution and Boost max IOB. |
+| Boost Night Mode | Overnight SMB limits. |
+| Advanced Boost Settings › Auto-config | Run auto-config now, described below. |
+| Advanced Boost Settings › Latest Boost cycle | What Boost decided on the last loop, in words. |
+| Advanced Boost Settings › Dosing (advanced) | Sensitivity, the dose caps, the switches (Fast-carb confirm, Phase-3 composed brake floor, Confirm sooner, Velocity-budget floor), the primer, the confirm tranche and the post-rescue tight-ramp trial. |
+| Advanced Boost Settings, other sections | Boost Dynamic ISF, Night Mode timing and gating, V6 Pre-Meal, and Exercise (steps, heart rate, post-exercise). |
+
+Each setting shows its description under its title. The SMB basal minutes settings are Trio's own,
+under Settings › Algorithm › Super Micro Bolus (SMB). The first time Boost runs in Active mode it
+lowers a value above 15 (standard) or 20 (UAM) to those, once, and shows a "Boost SMB limits" alert.
+After that they are yours to change.
+
+Boost max IOB defaults to 12 U. Every Boost dose is already held to your Trio max IOB, so at 12 Boost
+follows your max IOB up to 12 U. Set a lower value to keep Boost doses below it.
+
+### Auto-config
+
+Auto-config sets Boost's V6 settings from your own history, so you do not have to tune them at the
+start. It runs only with Boost in Active mode. The first setup needs 1,500 glucose readings in the last 14 days, the oldest
+of them at least 7 days old, and uses those 14 days. Until there is enough history
+it is tried again on each loop cycle. Straight after the first setup, and then every 7 days, a weekly
+check runs on the last 28 days. The first weekly check only records where the dose caps, Aggression
+and Hypo Caution sit, so it does not move them; it can still work out the cumulative cap and the
+primer again, switch the fast-carb fast-path or aggressive early confirm off, and move the primer to
+a temp basal.
+
+It reads your time below 70 mg/dL (3.9 mmol/L) and below 54 mg/dL (3.0 mmol/L), your total daily
+dose (the window's total divided by its days), the size of your SMBs and your manual boluses.
+
+At the first setup, a setting you have changed yourself is kept. A value counts as yours when it is
+different from every default Boost has shipped; for the three dose caps, moving the slider at all
+also counts. The weekly check does not replace Aggression, Hypo Caution or the two dose caps. It
+moves them with the change in the value it derives: Aggression and Hypo Caution by the same amount,
+and the confirmed and committed caps by the same proportion. A value you set therefore keeps its
+distance (or, for a cap, its ratio) to the derived one. The cumulative SMB cap and the primer are
+worked out again from the caps, unless you have set them yourself. A switch you have set is never
+changed.
+
+What auto-config did is shown once, as a "Boost V6 auto-config" alert after the first setup when it
+wrote something or held a raise. Weekly checks write only to the log. Run auto-config now lists what
+each setting did.
+
+#### Low-glucose bands
+
+| Band | Your time below range |
+|---|---|
+| Well controlled | below 70 under 1.5 % and below 54 under 0.3 % |
+| Default | neither of the other two |
+| Hypo-prone | below 70 over 6 %, or below 54 over 1.5 % |
+
+#### What it sets
+
+| Setting | How it is set | Range at first setup | At the weekly check |
+|---|---|---|---|
+| Aggression | 1.0; 0.92 when time below 70 is over 4 %; 0.85 when hypo-prone | 0.85 to 1.0 | Moves by the same amount as the derived value, at most 25 % of its value in one check. A new value must come out twice in a row. Never raised above 1.0. |
+| Hypo Caution | 1.0, plus 0.25 for each point that time below 70 is over 4 %, plus 0.5 for each point that time below 54 is over 1 %, rounded to 0.1 | 1.0 to 2.0 | Moves by the same amount as the derived value, at most 25 % of its value in one check. A new value must come out twice in a row. |
+| Confirmed dose cap | The larger of your 90th percentile manual bolus (with at least 10 of them) and your 95th percentile SMB | 1.5 to 7.5 U | Moves in proportion to the derived value, at most 25 % in one check. A change of 0.47 U or less is not written. |
+| Committed dose cap | The larger of your 75th percentile SMB and your daily dose divided by 40 | 0.25 to 5.0 U | As the confirmed cap. A change of 0.07 U or less is not written. |
+| Cumulative SMB cap (60 min) | Confirmed cap plus twice the committed cap | 1.0 to 10.0 U | Worked out again from the two caps |
+| Acceleration primer (Early primer ceiling) | Committed cap times 0.75 (well controlled), 0.6 (default) or 0.375 (hypo-prone) | Up to the committed cap, and at most 2.5 U | Worked out again from the committed cap. A change of 0.056 U or less is not written. |
+| Primer delivery (bolus or temp basal) | Bolus when well controlled, temp basal otherwise | | Temp basal after one check that is not well controlled. Bolus again only after two well-controlled checks in a row, and only when auto-config set the temp basal. "Force primer as bolus" overrides it, and auto-config never changes that setting. |
+| Fast-carb fast-path (Fast-carb confirm) | On, except when hypo-prone | | Off on the first check that does not allow it. On again only after two checks in a row that allow it. |
+| Aggressive early confirm (Confirm sooner) | On only when well controlled | | As the fast-carb fast-path |
+| Velocity-budget floor (high tail) | On only when well controlled | | Not checked again |
+| Boost Bolus Cap (no setting on the screen) | Copied from your Trio maximum bolus | 0.1 to 10.0 U | Not checked again |
+
+The confirm tranche release threshold (Tranche release threshold) is not set by auto-config in Trio, unlike AAPS 6.3.3, and stays
+at its default of 0.48 unless you change it.
+
+A check with less than 7 days or 1,500 glucose readings changes nothing and is skipped. It does not
+reset a run of two checks. After the first setup, the weekly check can move a setting outside the
+range of the first setup, as far as the setting's own limits.
+
+#### Limits on adding insulin
+
+Your time below range decides whether auto-config may add insulin, not only how much.
+
+- When time below 70 is over 4 %, or time below 54 is 1 % or more, auto-config holds changes that
+  add insulin.
+  - At the first setup the confirmed, committed and cumulative caps are not raised. The new value is
+    shown as a suggestion only and is not written later. The primer is still set up, and it is given
+    as a temp basal.
+  - At the weekly check a rise in any cap, the primer or Aggression is held, and so is a fall in Hypo
+    Caution. The held change is kept and is written at a later check when time below range is back
+    under these limits.
+  - At the weekly check the fast-carb fast-path and aggressive early confirm are not switched on
+    while this holds. At the first setup the fast-carb fast-path stays on unless you are hypo-prone,
+    so with time below 70 between 4 % and 6 %, and time below 54 at most 1.5 %, it is left on.
+  - Changes that give less insulin always go through.
+- Aggressive early confirm and the velocity-budget floor also have a live check. They work only while
+  your time below 63 mg/dL (3.5 mmol/L) over the last 14 days is under 2 % and your time below 70 is
+  under 3.5 %. With fewer than 1,000 glucose readings in the 14 days, both stay off. The check is
+  done every hour, but only while Confirm sooner or the Phase-3 composed brake floor is switched on.
+  With the velocity-budget floor on and both of those off, the check never runs and the floor never
+  acts: a known fault, which errs towards less insulin.
+- Auto-config never raises Aggression above 1.0.
+
+Your time below range does not change how the caps are sized. That comes from your SMB sizes and
+your daily dose. It decides whether a higher value may be written, and the size of the primer.
+
+#### Run auto-config now
+
+Advanced Boost Settings › Auto-config › Run auto-config now runs the weekly check straight away, on
+the last 28 days, and restarts the 7-day clock. It needs Boost in Active mode, the first setup
+finished, and 24 hours since the last weekly check, scheduled or run by hand (one skipped for too little
+history counts). The wait is there because each check moves a setting by at most 25 % of its value
+and some changes wait for two checks to agree. Its dialog has an "Override hypo
+protections" switch, off each time the dialog opens. With it on, that one run does not apply the
+limits on adding insulin above to the caps, Aggression, Hypo Caution, the cumulative cap, the primer
+or the two switches. The other rules and every setting's own limits still apply, and scheduled
+checks never take the override. This can add insulin, and only when you choose it.
+
 ## Introduction
 
 Trio is an open source automated insulin delivery (OS-AID) system for iOS based on the OpenAPS algorithm, with [adaptations for Trio](https://github.com/nightscout/trio-oref).

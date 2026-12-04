@@ -73,7 +73,7 @@ For sleep/night features to work, grant **Health** read access (steps + heart ra
 
 ## Steps and heart rate
 
-Boost uses steps to decide whether you are active or sitting still, and heart rate to check that decision when Heart Rate Integration is on. Apple Health cannot be read while the iPhone is locked, so from 3 December 2026 (commit `d4759a31a`) Boost also reads three sources that work on a locked phone, and takes the largest step count of all the sources it can read:
+Boost uses steps to decide whether you are active or sitting still, and heart rate to check that decision when HR integration is on (Boost Exercise — Heart Rate). Apple Health cannot be read while the iPhone is locked, so from 3 December 2026 (commit `d4759a31a`) Boost also reads three sources that work on a locked phone, and takes the largest step count of all the sources it can read:
 
 | Source | What you need | Where to turn it on |
 |---|---|---|
@@ -84,7 +84,7 @@ Boost uses steps to decide whether you are active or sitting still, and heart ra
 What the step counts do, at the default settings (Boost Exercise — Steps):
 
 - Active: more than 420 steps in 5 minutes, 800 in 15, 1,200 in 30 or 1,800 in 60. Insulin is lowered to the activity profile (80%) and meal detection is held back while you move.
-- Inactive: fewer than 500 steps in 60 minutes, in the daytime, awake and outside a lie-in, with the Boost gate open (Boost in Active mode). Insulin is raised to the inactivity profile (130%). With Heart Rate Integration on, the raise also needs a usable heart rate in zone 1.
+- Inactive: fewer than 500 steps in 60 minutes, in the daytime, awake and outside a lie-in, with the Boost gate open (Boost in Active mode). Insulin is raised to the inactivity profile (130%). With HR integration on, the raise also needs a usable heart rate in zone 1.
 - Steps that cannot be read on any source leave the profile at 100% (`stepsUnknown`).
 
 How each source behaves:
