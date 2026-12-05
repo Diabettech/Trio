@@ -30,6 +30,17 @@ enum BoostComposedFloorGate {
         return storedAllowed
     }
 
+    /// Whether a reader of the gate is live, so the 14d scan must run: the two floors in active mode
+    /// only (the adapter switches them off otherwise), aggressive early confirm in either mode. Every
+    /// reader is listed: one left out sees the fail-closed default forever, as the velocity-budget
+    /// floor did until 2026-12-05. AAPS (`OpenAPSBoostV5Plugin` velocityBudgetActive) needs no list
+    /// because `composedFloorTbrAllowed` refreshes itself when read.
+    static func isNeeded(_ preferences: Preferences?) -> Bool {
+        guard let preferences, preferences.boostMode != .off else { return false }
+        let floorOn = preferences.boostV5ComposedFloorActive || preferences.boostV5VelocityBudgetActive
+        return (preferences.boostMode == .active && floorOn) || preferences.boostV5AggressiveEarlyConfirm
+    }
+
     /// Whether the (expensive) 14d BG scan is due — never computed yet, or older than `refreshInterval`.
     static func shouldRecompute(now: Date) -> Bool {
         lock.lock()

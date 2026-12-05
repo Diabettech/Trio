@@ -631,13 +631,11 @@ final class BaseAPSManager: APSManager, Injectable {
             // Composed brake-floor hypo-gate (2026-07-08, AAPS 9110ef2520 + 8b492a08e7). The floor is
             // insulin-ADDING, so it may engage only while the user's trailing-14d TBR<63 < 2.0% AND
             // TBR<70 < 3.5% (fail-closed). A 14d metric barely moves within an hour, so recompute at
-            // most hourly and only when the floor could actually engage (active mode + toggle on) —
-            // otherwise the gate stays fail-closed and the 14d BG scan is skipped. BoostV5Adapter
-            // ANDs the cached result into composedFloorActive, and since Boost 6.3.0 (AAPS 2221fcb96c)
-            // into aggressive early confirm, so either switch being on keeps the gate fresh. Shadow
-            // mode refreshes it too, so the logged would-be dose sees the gate active mode would.
-            if (boostPrefs?.boostMode ?? .off) != .off,
-               boostPrefs?.boostV5ComposedFloorActive == true || boostPrefs?.boostV5AggressiveEarlyConfirm == true,
+            // most hourly and only while a reader of it is live; otherwise the 14d BG scan is skipped.
+            // BoostV5Adapter ANDs the cached result into composedFloorActive, the velocity-budget floor
+            // and, since Boost 6.3.0 (AAPS 2221fcb96c), aggressive early confirm. `isNeeded` lists every
+            // reader: the floors in active mode, aggressive early confirm in shadow too, as in AAPS.
+            if BoostComposedFloorGate.isNeeded(boostPrefs),
                BoostComposedFloorGate.shouldRecompute(now: now)
             {
                 let since = now.addingTimeInterval(-14 * 86400)
