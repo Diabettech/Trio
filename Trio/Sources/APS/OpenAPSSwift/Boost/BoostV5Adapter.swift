@@ -503,9 +503,10 @@ enum BoostV5Adapter {
     /// and the HR sleep gate already covers the still-asleep case — so we don't assert one on stale
     /// data. (2026-07-02, mirrors AAPS c94c5c72d6; Trio reads steps from the async snapshot.)
     ///
-    /// Boost 6.3.0 (AAPS 290348d59a): the window starts at the detector's effective night end, the
-    /// learned one when it is later than configured, and a wake the detector confirmed on steps or HR
-    /// plus steps since 90 min before that end stands the failsafe down.
+    /// Boost 6.4.1 (AAPS dff86d7f11): the window starts at the configured night end and ends
+    /// `boostSleepInHours` after the effective one (the learned end when later). A wake since 90 min
+    /// before the effective end stands the failsafe down: one the detector confirmed on steps or HR plus
+    /// steps, or, since 6.4.1, steps inside the window reaching the setting (BoostActivityMonitor).
     static func sleepInActive(preferences: Preferences, clock: Date) -> Bool {
         let sleepInMinutes = Int((dbl(preferences.boostSleepInHours) ?? 2.0) * 60)
         guard sleepInMinutes > 0 else { return false }
@@ -513,10 +514,11 @@ enum BoostV5Adapter {
               let steps60 = snap.steps60min,
               // Unread steps are not a person in bed (AAPS StepFeed.sleepInActive).
               snap.stepsAvailable ?? true else { return false }
-        let nightEnd = snap.effectiveNightEndMin ?? Int((dbl(preferences.boostNightModeEndHour) ?? 7) * 60)
-        let windowEnd = (nightEnd + sleepInMinutes) % 1440
+        let configuredEnd = Int((dbl(preferences.boostNightModeEndHour) ?? 7) * 60)
+        let nightEnd = snap.effectiveNightEndMin ?? configuredEnd
         let now = minuteOfDay(clock)
-        guard minuteInWrapped(now, nightEnd, windowEnd) else { return false }
+        guard let window = LieIn.window(configuredEnd: configuredEnd, learnedEnd: nightEnd, sleepInMin: sleepInMinutes),
+              minuteInWrapped(now, window.start, window.end) else { return false }
         // Minutes since (nightEnd - 90), on the clock; the wake counts if it is no older than that.
         let sinceGraceStartMin = (now - nightEnd + SleepStateConstants.sleepScheduleToleranceMin + 1440) % 1440
         let genuineWakeThisMorning = BoostActivityStore.lastGenuineWakeMs >=

@@ -330,7 +330,6 @@ public enum SleepStateDetector {
         // night-mode extension (see NightMode). Resetting to AWAKE here would discard in-progress
         // hysteresis and diverge from AAPS, so it is intentionally not done.
         let C = SleepStateConstants.self
-        let avgHr = averageHr(inputs.hrReadings, nowMs: inputs.nowMs, windowMinutes: inputs.hrWindowMinutes)
         let sleepCap = inputs.restingHeartRate * C.sleepHrMultiplier
         let wakeFloor = inputs.restingHeartRate * C.wakeHrMultiplier
 
@@ -382,6 +381,15 @@ public enum SleepStateDetector {
         // intermittency is what kept droughtMinutes below threshold all night and left the detector
         // stuck in PRE_SLEEP.
         let hrTransmitting = freshSamplesInLast15Min >= C.hrReliableMinSamples
+        // A watch that sends a batch every 5 min can land just after the loop runs, so the last 5 min hold
+        // no sample on any cycle and sleep could never be confirmed. With a live feed, average the 5 min up
+        // to the newest sample instead (AAPS 6.4.1, 62080e24d3), only for a batch not seen on an earlier
+        // cycle, so one batch never counts twice towards the HR sustain.
+        let avgHr = averageHr(inputs.hrReadings, nowMs: inputs.nowMs, windowMinutes: inputs.hrWindowMinutes)
+            ?? (
+                hrTransmitting && mostRecentFreshTs > state.lastFreshHrSampleMs
+                    ? averageHr(inputs.hrReadings, nowMs: mostRecentFreshTs, windowMinutes: inputs.hrWindowMinutes) : nil
+            )
         if mostRecentFreshTs > newState.lastFreshHrSampleMs, hrTransmitting {
             newState.lastFreshHrSampleMs = mostRecentFreshTs
         }

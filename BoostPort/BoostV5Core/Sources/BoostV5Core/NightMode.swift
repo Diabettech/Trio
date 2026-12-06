@@ -172,6 +172,51 @@ public enum NightMode {
     }
 }
 
+/// The morning lie-in failsafe's window and the steps that end it for the morning (AAPS 6.4.1
+/// StepFeed.lieInWindow and lieInClearedBySteps, dff86d7f11 and 62080e24d3).
+public enum LieIn {
+    /// From the configured night end to `sleepInMin` after the learned one (the configured end moved
+    /// later by the learned wake, up to 90 min), in minutes of the day. Starting at the learned end left
+    /// the configured end to the learned end unprotected while the detector was falsely AWAKE. nil when
+    /// `sleepInMin` is 0, the setting that turns the lie-in off.
+    public static func window(configuredEnd: Int, learnedEnd: Int, sleepInMin: Int) -> (start: Int, end: Int)? {
+        guard sleepInMin > 0 else { return nil }
+        return (min(configuredEnd, learnedEnd), (learnedEnd + sleepInMin) % 1440)
+    }
+
+    /// One source's trailing step counts, as they stood at `endMs`.
+    public struct StepCount {
+        public var endMs: Double
+        public var steps15: Double
+        public var steps60: Double
+        public init(endMs: Double, steps15: Double, steps60: Double) {
+            self.endMs = endMs
+            self.steps15 = steps15
+            self.steps60 = steps60
+        }
+    }
+
+    /// True when steps taken inside the window reach the threshold; the caller keeps it as a wake for the
+    /// rest of the morning. Before, the failsafe came back once those steps left the 60-min count, so
+    /// sitting still after getting up read as still in bed. A count clears only when it starts at or after
+    /// the window start, judged from its own end time (a watch's can be minutes old), so steps from before
+    /// night end never clear it.
+    public static func clearedBySteps(
+        stepsAvailable: Bool, nowMs: Double, nowMinuteOfDay: Int, window: (start: Int, end: Int)?,
+        sleepInSteps: Double, counts: [StepCount]
+    ) -> Bool {
+        guard stepsAvailable, let window,
+              NightMode.minuteInWindow(now: nowMinuteOfDay, start: window.start, end: window.end) else { return false }
+        let minute = 60000.0
+        let startMs = (nowMs / minute).rounded(.down) * minute -
+            Double((nowMinuteOfDay - window.start + 1440) % 1440) * minute
+        return counts.contains {
+            ($0.steps15 >= sleepInSteps && $0.endMs - 15 * minute >= startMs) ||
+                ($0.steps60 >= sleepInSteps && $0.endMs - 60 * minute >= startMs)
+        }
+    }
+}
+
 /// Whether Boost may dose this cycle, before the lie-in check, and the sleep signals that feed it.
 ///
 /// Port of `OpenAPSBoostPlugin.boostGateOpen` (AAPS 47a815aedf) and `sleepSignals` (AAPS
