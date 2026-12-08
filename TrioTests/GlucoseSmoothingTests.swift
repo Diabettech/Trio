@@ -35,15 +35,14 @@ import Testing
         let context: NSManagedObjectContext = testContext
         glucoseStorage = BaseGlucoseStorage(resolver: resolver, contextProvider: { context })
 
-        // The smoother now persists learned state across calls (matching AAPS). Reset it before each
-        // test so cases don't leak learned state into one another.
+        // The UKF keeps learned state across calls; reset so cases don't leak into one another.
         BaseFetchGlucoseManager.resetSharedSmoother()
     }
 
-    // MARK: - Adaptive Smoothing Tests
+    // MARK: - Exponential Smoothing Tests (the default smoother)
 
     @Test(
-        "Adaptive smoothing writes smoothed glucose for CGM values when enough data exists"
+        "Exponential smoothing writes smoothed glucose for CGM values when enough data exists"
     ) func testAdaptiveSmoothingStoresSmoothedValues() async throws {
         let glucoseValues: [Int16] = [100, 105, 110, 115, 120, 125]
         await createGlucoseSequence(values: glucoseValues, interval: 5 * 60, isManual: false)
@@ -75,7 +74,7 @@ import Testing
         }
     }
 
-    @Test("Adaptive smoothing does not smooth manual glucose entries") func testAdaptiveSmoothingIgnoresManual() async throws {
+    @Test("Exponential smoothing does not smooth manual glucose entries") func testAdaptiveSmoothingIgnoresManual() async throws {
         // GIVEN: Mixed manual + CGM values
         await createGlucoseSequence(values: [100, 105, 110, 115, 120].map(Int16.init), interval: 5 * 60, isManual: false)
         await createGlucose(glucose: 130, smoothed: nil, isManual: true, date: Date().addingTimeInterval(6 * 5 * 60))
@@ -92,7 +91,7 @@ import Testing
     }
 
     @Test(
-        "Adaptive smoothing clamps smoothed glucose to >= 39 and rounds to integer"
+        "Exponential smoothing clamps smoothed glucose to >= 39 and rounds to integer"
     ) func testAdaptiveSmoothingClampAndRounding() async throws {
         // GIVEN
         let glucoseValues: [Int16] = [40, 39, 41, 42, 43, 44]
@@ -120,6 +119,169 @@ import Testing
                 smoothed == smoothed.rounded(toPlaces: 0),
                 "Smoothed glucose must be an integer value, got \(smoothed) at index \(index)."
             )
+        }
+    }
+
+    @Test(
+        "Exponential smoothing stops at gaps >= 12 minutes and only updates the most recent window"
+    ) func testExponentialSmoothingGapStopsWindow() async throws {
+        let now = Date()
+
+        var dates: [Date] = []
+        var values: [Int16] = []
+
+        // Older contiguous block (should remain untouched)
+        for i in 0 ..< 10 {
+            dates.append(now.addingTimeInterval(Double(i) * 5 * 60))
+            values.append(Int16(100 + i * 5))
+        }
+
+        // GAP (15 minutes)
+        let gapStart = now.addingTimeInterval(Double(10) * 5 * 60 + 15 * 60)
+
+        // Recent block (too small -> fallback applies only here)
+        for i in 0 ..< 3 {
+            dates.append(gapStart.addingTimeInterval(Double(i) * 5 * 60))
+            values.append(Int16(200 + i * 5))
+        }
+
+        await createGlucoseSequence(values: values, dates: dates, isManual: false)
+
+        await fetchGlucoseManager.applyGlucoseSmoothing(context: testContext)
+
+        let ascending = try await fetchAndSortGlucose()
+        #expect(ascending.count == values.count)
+
+        // Split into:
+        // - older block (before gap)
+        // - recent block (after gap)
+        let olderBlock = ascending.prefix(10)
+        let recentBlock = ascending.suffix(3)
+
+        // --- ASSERT 1: Older values should NOT be overwritten ---
+        for (index, obj) in olderBlock.enumerated() {
+            #expect(
+                obj.smoothedGlucose == nil,
+                "Older value at index \(index) should remain untouched (no fallback overwrite)."
+            )
+        }
+
+        // --- ASSERT 2: Recent values should be filled by fallback ---
+        for (index, obj) in recentBlock.enumerated() {
+            guard let smoothed = obj.smoothedGlucose?.decimalValue else {
+                #expect(false, "Recent value at index \(index) should have smoothedGlucose set.")
+                continue
+            }
+
+            #expect(
+                smoothed >= 39,
+                "Fallback smoothed glucose must be clamped to >= 39, got \(smoothed)."
+            )
+
+            #expect(
+                smoothed == smoothed.rounded(toPlaces: 0),
+                "Fallback smoothed glucose must be rounded to integer, got \(smoothed)."
+            )
+        }
+    }
+
+    @Test(
+        "Exponential smoothing treats 38 mg/dL as xDrip error and clamps stored smoothed glucose"
+    ) func testExponentialSmoothingXDrip38StopsWindow() async throws {
+        // GIVEN
+        let values: [Int16] = [100, 105, 110, 38, 120, 125]
+        await createGlucoseSequence(values: values, interval: 5 * 60, isManual: false)
+
+        // WHEN
+        await fetchGlucoseManager.applyGlucoseSmoothing(context: testContext)
+
+        // THEN
+        let ascending = try await fetchAndSortGlucose()
+        #expect(ascending.count == 6)
+
+        let smoothedValues = ascending
+            .compactMap { $0.smoothedGlucose?.decimalValue }
+            .filter { $0 > 0 }
+
+        #expect(
+            !smoothedValues.isEmpty,
+            "Expected at least one smoothed glucose value to be stored."
+        )
+
+        for (index, smoothed) in smoothedValues.enumerated() {
+            #expect(
+                smoothed >= 39,
+                "Smoothed glucose must be clamped to >= 39 even around xDrip 38, got \(smoothed) at index \(index)."
+            )
+            #expect(
+                smoothed == smoothed.rounded(toPlaces: 0),
+                "Smoothed glucose must be rounded to an integer, got \(smoothed) at index \(index)."
+            )
+        }
+    }
+
+    // MARK: - UKF selected
+
+    @Test("UKF selected: restarts after a gap of 12 minutes or more and leaves older rows untouched") func testUkfGapStopsWindow(
+    ) async throws {
+        let now = Date()
+        var dates: [Date] = []
+        var values: [Int16] = []
+        for i in 0 ..< 10 {
+            dates.append(now.addingTimeInterval(Double(i) * 5 * 60))
+            values.append(Int16(100 + i * 5))
+        }
+        let gapStart = now.addingTimeInterval(Double(10) * 5 * 60 + 15 * 60)
+        for (i, v) in [200, 230, 195, 228, 199, 226].enumerated() {
+            dates.append(gapStart.addingTimeInterval(Double(i) * 5 * 60))
+            values.append(Int16(v))
+        }
+        await createGlucoseSequence(values: values, dates: dates, isManual: false)
+
+        let ascending = try await fetchAndSortGlucose()
+        let (stored, exponential): ([Decimal?], [Decimal?]) = await testContext.perform {
+            BaseFetchGlucoseManager.applySmoothingAndStore(glucoseReadings: ascending, selected: .ukf)
+            let exponential = ExponentialSmoother.smooth(values: ascending.map { Int($0.glucose) }, dates: ascending.map(\.date))
+            return (ascending.map { $0.smoothedGlucose?.decimalValue }, exponential)
+        }
+
+        #expect(stored.prefix(10).allSatisfy { $0 == nil }, "Rows before the gap keep their stored value.")
+        #expect(stored.suffix(6).allSatisfy { $0 != nil }, "Every row after the gap is written.")
+        #expect(Array(stored.suffix(5)) != Array(exponential.suffix(5)), "The stored values are the UKF's.")
+    }
+
+    @Test("UKF selected: smooths a contiguous window and differs from exponential") func testUkfWritesItsOwnValues(
+    ) async throws {
+        let values: [Int16] = [100, 132, 94, 136, 90, 140, 92, 138, 96, 134, 98, 130, 101, 128, 103]
+        await createGlucoseSequence(values: values, interval: 5 * 60, isManual: false)
+
+        let ascending = try await fetchAndSortGlucose()
+        let (ukf, exponential): ([Decimal?], [Decimal?]) = await testContext.perform {
+            BaseFetchGlucoseManager.applySmoothingAndStore(glucoseReadings: ascending, selected: .ukf)
+            let exponential = ExponentialSmoother.smooth(values: ascending.map { Int($0.glucose) }, dates: ascending.map(\.date))
+            return (ascending.map { $0.smoothedGlucose?.decimalValue }, exponential)
+        }
+
+        #expect(ukf.allSatisfy { $0 != nil })
+        #expect(Array(ukf.suffix(14)) != Array(exponential.suffix(14)), "With UKF selected the stored values come from the UKF.")
+    }
+
+    @Test("UKF selected: both readings of a close pair get a smoothed value") func testUkfWritesBackMergedPair() async throws {
+        let now = Date()
+        var dates = (0 ..< 8).map { now.addingTimeInterval(Double($0) * 5 * 60) }
+        dates.insert(now.addingTimeInterval(5 * 5 * 60 + 60), at: 6) // 1 min after the sixth reading
+        let values: [Int16] = [120, 122, 121, 123, 124, 122, 90, 125, 124]
+        await createGlucoseSequence(values: values, dates: dates, isManual: false)
+
+        let ascending = try await fetchAndSortGlucose()
+        let stored: [Decimal?] = await testContext.perform {
+            BaseFetchGlucoseManager.applySmoothingAndStore(glucoseReadings: ascending, selected: .ukf)
+            return ascending.map { $0.smoothedGlucose?.decimalValue }
+        }
+
+        #expect(stored.allSatisfy { $0 != nil })
+        if let a = stored[5], let b = stored[6] {
+            #expect(abs(a - b) <= 2, "The pair is one point to the filter, so no spike towards the 90.")
         }
     }
 
@@ -168,7 +330,7 @@ import Testing
     }
 
     @Test(
-        "Adaptive smoothing writes a smoothed value for the current BG when 34h holds more than 500 readings"
+        "Smoothing writes a smoothed value for the current BG when 34h holds more than 500 readings"
     ) func testAdaptiveSmoothingCoversCurrentBGAboveLimit() async throws {
         // GIVEN: 520 contiguous CGM readings within the last 34h (3 min spacing, no gaps).
         let count = 520

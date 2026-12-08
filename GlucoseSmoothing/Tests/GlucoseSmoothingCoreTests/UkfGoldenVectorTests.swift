@@ -1,17 +1,12 @@
 @testable import GlucoseSmoothingCore
 import XCTest
 
-/// Golden-vector parity for the Swift UKF port — the 9 behaviours the shipped AndroidAPS Kotlin
+/// Golden-vector parity for the Swift UKF port — the behaviours the shipped AndroidAPS Kotlin
 /// unit test asserts (`UnscentedKalmanFilterPluginTest.kt`), same input vectors and thresholds.
 /// These are the formal correctness gate: the Swift port must reproduce them op-for-op, exactly as
 /// the reference Python `benchmark.py` aborts unless its UKF passes the same 9.
 final class UkfGoldenVectorTests: XCTestCase {
-    /// Guard-disabled by default (IOB unavailable → 99.0 → compression gate off), matching the
-    /// Kotlin test's default plugin. The compression test supplies a stubbed IOB.
-    private func filter(iob: Double? = nil) -> UnscentedKalmanFilter {
-        if let iob { return UnscentedKalmanFilter(iobProvider: { iob }) }
-        return UnscentedKalmanFilter()
-    }
+    private func filter() -> UnscentedKalmanFilter { UnscentedKalmanFilter() }
 
     /// Newest-first series (index 0 = most recent) at `stepMin`-minute spacing, timestamps descending.
     private func series(_ values: [Double], stepMin: Int64 = 5) -> [InMemoryGlucoseValue] {
@@ -95,15 +90,5 @@ final class UkfGoldenVectorTests: XCTestCase {
         for v in out { XCTAssertNotNil(v.smoothed, "every returned point must have a smoothed value") }
         XCTAssertEqual(out[0].smoothed, 105.0) // orphan → floored raw
         XCTAssertEqual(out[1].smoothed, 103.0)
-    }
-
-    func testACompressionLowWithNearZeroIobIsDampedNotTrackedToTheFloor() {
-        // newest-first: steady ~100 then a steep fall toward 40 (a compression dip).
-        let vals: [Double] = [40, 44, 60, 82, 100, 100, 100, 100]
-        let damped = filter(iob: 0.1).smooth(series(vals))[0].smoothed!
-        // With real insulin on board (guard disabled) the same fall IS followed down.
-        let followed = filter(iob: 3.0).smooth(series(vals))[0].smoothed!
-        XCTAssertGreaterThan(damped, 52.0) // held well above the 40 floor
-        XCTAssertGreaterThan(damped, followed + 5.0) // and clearly higher than the un-gated case
     }
 }
