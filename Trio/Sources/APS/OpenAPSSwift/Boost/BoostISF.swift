@@ -7,7 +7,7 @@ import Foundation
 ///   sensNormalTarget = useTdd ? 1800/(TDD·ln(normalTarget/divisor+1)) : profileSens
 ///   sensNormalTarget *= 100/profilePercent          (profile-% inverse ISF scaling)
 ///   variableSens = sensNormalTarget·(1 − (1−scaler)·velocity)  at current BG (soft cap)
-///   × circadian (optional)
+/// The circadian ISF overlay was removed with AAPS 6.4.0 (a558eb1d0f).
 ///
 /// Sensitivity adaptation (AAPS 3d9d471dbb, f393d02e55, 1c6358ac6c, 24 September 2026). With TDD
 /// on, the TDD model owns sensitivity and oref autosens is not applied. With TDD off, BG impact on ISF
@@ -20,6 +20,24 @@ import Foundation
 /// reproduced — Trio exposes only a single blended TDD (weightedAverage/currentTDD), not the
 /// 4h/8-4h/7d/1d splits. `tdd` here is Trio's blended TDD × the adjustment factor. Exact-blend
 /// fidelity needs new TDD-window plumbing (see DynIsf.blendedTdd, currently unused).
+///
+/// Which ISF Boost uses follows Trio's own Dynamic ISF setting (8 December 2026), so a person has one
+/// switch for it: Off gives the profile ISF; Logarithmic gives Boost's TDD-based ISF, in every Boost
+/// mode including off, in place of Trio's logarithmic formula; Sigmoid gives Trio's sigmoid ISF, which
+/// Boost then uses as its ISF at target.
+enum BoostIsfSource {
+    case profile
+    case boostDynamic
+    case trioSigmoid
+}
+
+extension Preferences {
+    var boostIsfSource: BoostIsfSource {
+        guard useNewFormula else { return .profile }
+        return sigmoid ? .trioSigmoid : .boostDynamic
+    }
+}
+
 enum BoostISF {
     /// `profilePercent` = the activity profile % (100 = none); applied as 100/profilePercent.
     static func adjustedSensitivity(
@@ -27,7 +45,6 @@ enum BoostISF {
         currentGlucose: Decimal,
         tdd: Decimal,
         profilePercent: Double,
-        hourOfDay: Int,
         autosens: AutosensContext,
         profile: Profile,
         preferences: Preferences
@@ -47,7 +64,7 @@ enum BoostISF {
             preferences: preferences
         )
 
-        var variableSens = DynIsf.getIsfByProfile(
+        let variableSens = DynIsf.getIsfByProfile(
             bg: bg,
             normalTarget: normalTarget,
             insulinDivisor: divisor,
@@ -56,11 +73,6 @@ enum BoostISF {
             bgCap: bgCap,
             useCap: true
         )
-
-        // Circadian ISF overlay (AAPS applies it to variable_sens when enabled).
-        if preferences.boostEnableCircadianIsf {
-            variableSens *= CircadianISF.sensitivity(hourOfDay: hourOfDay)
-        }
 
         // Autosens, where it applies, is already in sensNormalTarget.
         return Decimal(variableSens).jsRounded(scale: 1)
@@ -130,7 +142,7 @@ enum BoostISF {
         let tddImplausible = DynIsf.tddImplausibleForProfile(
             tdd: tddAdjusted, profileSens: dbl(profileSens)
         )
-        if preferences.boostUseTdd, tddValue > 0, !tddImplausible {
+        if preferences.boostIsfSource == .boostDynamic, tddValue > 0, !tddImplausible {
             sens = DynIsf.isfTargetV1(
                 tdd: tddAdjusted,
                 normalTarget: dbl(preferences.boostDynIsfNormalTarget),
@@ -144,7 +156,7 @@ enum BoostISF {
         // Autosens on a static profile ISF (AAPS 1c6358ac6c), after the scaling, as in the Kotlin.
         return DynIsf.autosensAdjustedIsf(
             sensNormalTarget: sens,
-            useTdd: preferences.boostUseTdd,
+            useTdd: dynamicOwnsSensitivity(preferences),
             autosensWhenNoTdd: preferences.boostAutosensWhenNoTdd,
             tempTargetRatio: autosens.tempTargetRatio,
             orefAutosensRatio: autosens.orefRatio
@@ -152,9 +164,9 @@ enum BoostISF {
     }
 
     /// The ISF fields AAPS calculateBoostIsf hands the V1 engine: sensNormalTarget and variableSens
-    /// rounded to 0.1 (variableSens from the unrounded ISF at target, at the soft-capped current BG,
-    /// without the circadian factor, which the engine applies itself), the soft-capped BG, and the
-    /// TDD the ISF came from (0 when the TDD model is off or its value was rejected).
+    /// rounded to 0.1 (variableSens from the unrounded ISF at target, at the soft-capped current BG),
+    /// the soft-capped BG, and the TDD the ISF came from (0 when the TDD model is off or its value was
+    /// rejected).
     static func v1Inputs(
         profileSens: Decimal,
         currentGlucose: Decimal,
@@ -186,7 +198,7 @@ enum BoostISF {
         )
         let tddValue = dbl(tdd)
         let tddAdjusted = tddValue * dbl(preferences.boostDynIsfAdjustmentFactor) / 100.0
-        let usedTdd = preferences.boostUseTdd && tddValue > 0
+        let usedTdd = preferences.boostIsfSource == .boostDynamic && tddValue > 0
             && !DynIsf.tddImplausibleForProfile(tdd: tddAdjusted, profileSens: dbl(profileSens))
         return (
             (sensNT * 10.0).rounded() / 10.0,
@@ -196,9 +208,31 @@ enum BoostISF {
         )
     }
 
-    /// BG impact on ISF as the engine uses it: 0 with TDD-based ISF off (AAPS 3d9d471dbb).
+    /// BG impact on ISF as the engine uses it: 0 without Boost's TDD-based ISF (AAPS 3d9d471dbb), so
+    /// Trio's sigmoid ISF, already worked out at the current BG, is not scaled by BG a second time.
     static func effectiveVelocity(_ preferences: Preferences) -> Double {
-        DynIsf.effectiveVelocity(useTdd: preferences.boostUseTdd, velocityPct: dbl(preferences.boostDynIsfVelocity))
+        DynIsf.effectiveVelocity(
+            useTdd: preferences.boostIsfSource == .boostDynamic,
+            velocityPct: dbl(preferences.boostDynIsfVelocity)
+        )
+    }
+
+    /// With Boost not active, Boost's ISF is held between profile ISF ÷ autosens max and profile ISF ÷
+    /// autosens min, the range Trio's logarithmic formula kept to, so stock Trio keeps that limit when
+    /// Logarithmic runs Boost's ISF (owner's decision, 8 December 2026). Active mode stays unclamped,
+    /// as in AAPS.
+    static func autosensLimited(_ isf: Decimal, profileSens: Decimal, profile: Profile) -> Decimal {
+        let lower = min(profile.autosensMin, profile.autosensMax)
+        let upper = max(profile.autosensMin, profile.autosensMax)
+        guard upper > 0 else { return isf }
+        let strongest = max(isf, profileSens / upper)
+        return lower > 0 ? min(strongest, profileSens / lower) : strongest
+    }
+
+    /// A dynamic ISF, Boost's or Trio's sigmoid, owns sensitivity, so oref autosens is not applied on
+    /// top of it (Trio's sigmoid already replaces the autosens ratio with its own).
+    static func dynamicOwnsSensitivity(_ preferences: Preferences) -> Bool {
+        preferences.boostIsfSource != .profile
     }
 
     /// What the autosens fold-in needs from the cycle: the oref autosens ratio, taken before Trio's
@@ -238,7 +272,7 @@ enum BoostISF {
     /// 24 h / 7 d adjustment and Boost's temp-target ISF ratio are not ported (see BOOST.md).
     static func sensitivityRatio(autosens: AutosensContext, preferences: Preferences) -> Decimal {
         Decimal(DynIsf.selectSensitivityRatio(
-            useTdd: preferences.boostUseTdd,
+            useTdd: dynamicOwnsSensitivity(preferences),
             autosensWhenNoTdd: preferences.boostAutosensWhenNoTdd,
             isfResultRatio: 1.0,
             orefAutosensRatio: autosens.orefRatio

@@ -20,7 +20,6 @@
 		334A89123AFDD2879CA2E22F /* BoostV5AutoConfigApply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07D55CABFDA29819F3083458 /* BoostV5AutoConfigApply.swift */; };
 		9E9124FA42352DD6D69C96E1 /* BoostV5Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 712393DDF91D0A58F4E1F3BE /* BoostV5Engine.swift */; };
 		3CAB77EE67F6707363817C22 /* BoostV5Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFE529480EE2B465AB4E9AF4 /* BoostV5Store.swift */; };
-		DB75BABF0D4F32B95CD31397 /* CircadianISF.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3C65E4DC20B224B954E57CA /* CircadianISF.swift */; };
 		0933953413114AEEA9E211B3 /* ConfirmTranche.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF954BACF54A4E66A2F9D886 /* ConfirmTranche.swift */; };
 		4C8FB9B88D1E3F3048E359A1 /* DynIsf.swift in Sources */ = {isa = PBXBuildFile; fileRef = D63E8362C1C690634B3A760A /* DynIsf.swift */; };
 		88F296D2099F0CC303F0CD3C /* HrSourceResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF867EB72F8DF29A1503BCD /* HrSourceResolver.swift */; };
@@ -262,7 +261,6 @@
 		07D55CABFDA29819F3083458 /* BoostV5AutoConfigApply.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BoostV5AutoConfigApply.swift; path = BoostPort/BoostV5Core/Sources/BoostV5Core/BoostV5AutoConfigApply.swift; sourceTree = "<group>"; };
 		712393DDF91D0A58F4E1F3BE /* BoostV5Engine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BoostV5Engine.swift; path = BoostPort/BoostV5Core/Sources/BoostV5Core/BoostV5Engine.swift; sourceTree = "<group>"; };
 		FFE529480EE2B465AB4E9AF4 /* BoostV5Store.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = BoostV5Store.swift; path = BoostPort/BoostV5Core/Sources/BoostV5Core/BoostV5Store.swift; sourceTree = "<group>"; };
-		B3C65E4DC20B224B954E57CA /* CircadianISF.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CircadianISF.swift; path = BoostPort/BoostV5Core/Sources/BoostV5Core/CircadianISF.swift; sourceTree = "<group>"; };
 		CF954BACF54A4E66A2F9D886 /* ConfirmTranche.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ConfirmTranche.swift; path = BoostPort/BoostV5Core/Sources/BoostV5Core/ConfirmTranche.swift; sourceTree = "<group>"; };
 		D63E8362C1C690634B3A760A /* DynIsf.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DynIsf.swift; path = BoostPort/BoostV5Core/Sources/BoostV5Core/DynIsf.swift; sourceTree = "<group>"; };
 		5FF867EB72F8DF29A1503BCD /* HrSourceResolver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HrSourceResolver.swift; path = BoostPort/BoostV5Core/Sources/BoostV5Core/HrSourceResolver.swift; sourceTree = "<group>"; };
@@ -566,7 +564,6 @@
 				07D55CABFDA29819F3083458 /* BoostV5AutoConfigApply.swift */,
 				712393DDF91D0A58F4E1F3BE /* BoostV5Engine.swift */,
 				FFE529480EE2B465AB4E9AF4 /* BoostV5Store.swift */,
-				B3C65E4DC20B224B954E57CA /* CircadianISF.swift */,
 				CF954BACF54A4E66A2F9D886 /* ConfirmTranche.swift */,
 				D63E8362C1C690634B3A760A /* DynIsf.swift */,
 				5FF867EB72F8DF29A1503BCD /* HrSourceResolver.swift */,
@@ -1080,7 +1077,6 @@
 				334A89123AFDD2879CA2E22F /* BoostV5AutoConfigApply.swift in Sources */,
 				9E9124FA42352DD6D69C96E1 /* BoostV5Engine.swift in Sources */,
 				3CAB77EE67F6707363817C22 /* BoostV5Store.swift in Sources */,
-				DB75BABF0D4F32B95CD31397 /* CircadianISF.swift in Sources */,
 				0933953413114AEEA9E211B3 /* ConfirmTranche.swift in Sources */,
 				4C8FB9B88D1E3F3048E359A1 /* DynIsf.swift in Sources */,
 				88F296D2099F0CC303F0CD3C /* HrSourceResolver.swift in Sources */,

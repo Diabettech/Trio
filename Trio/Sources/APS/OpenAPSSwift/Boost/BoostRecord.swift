@@ -451,7 +451,7 @@ extension OpenAPS {
         // The dosing ISF is stated only in V1's reason ("Dosing sensitivity: 40.23 …").
         let dosingIsf = v1Reason.range(of: #"Dosing sensitivity: (-?[0-9.]+)"#, options: .regularExpression)
             .flatMap { Double(v1Reason[$0].split(separator: " ").last ?? "") }
-        let useTdd = preferences.boostUseTdd
+        let useTdd = preferences.boostIsfSource == .boostDynamic
         return BoostRecord(
             version: BoostVersion.synced,
             mode: mode.rawValue,

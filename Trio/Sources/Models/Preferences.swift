@@ -54,8 +54,7 @@ struct Preferences: JSON, Equatable {
     var threshold_setting: Decimal = 60
     var updateInterval: Decimal = 20
     var boostMode: BoostMode = .off
-    // Boost DynISF (V1) — used to compute a Boost-flavoured ISF in active mode. Defaults match AAPS.
-    var boostUseTdd: Bool = false
+    // Boost DynISF (V1). Whether it is on follows Trio's Dynamic ISF setting (BoostIsfSource).
     // With TDD-based ISF off, let oref autosens adapt ISF, basal, target and carbohydrate absorption
     // (AAPS ApsBoostAutosensWhenNoTdd, default on from 1c6358ac6c). No effect with TDD on.
     var boostAutosensWhenNoTdd: Bool = true
@@ -63,7 +62,6 @@ struct Preferences: JSON, Equatable {
     var boostDynIsfBgCap: Decimal = 210
     var boostDynIsfVelocity: Decimal = 100 // percent
     var boostDynIsfAdjustmentFactor: Decimal = 100 // percent
-    var boostEnableCircadianIsf: Bool = false
     // V1 tier-engine SMB sizing (AAPS DetermineBasalBoost). Not shown in the settings screens, apart from
     // Boost max IOB: V6 replaces V1's SMB on the cycles it runs, but V1's dose still bounds V6 in the
     // non-meal states and the post-rescue window, and is what is delivered whenever V6 stands aside.
@@ -245,13 +243,11 @@ extension Preferences {
         case threshold_setting
         case updateInterval
         case boostMode
-        case boostUseTdd
         case boostAutosensWhenNoTdd
         case boostDynIsfNormalTarget
         case boostDynIsfBgCap
         case boostDynIsfVelocity
         case boostDynIsfAdjustmentFactor
-        case boostEnableCircadianIsf
         case boostBolus
         case boostMaxIOB
         case boostMaxIOBMigrated
@@ -535,10 +531,6 @@ extension Preferences: Decodable {
             preferences.boostMode = boostMode
         }
 
-        if let boostUseTdd = try? container.decode(Bool.self, forKey: .boostUseTdd) {
-            preferences.boostUseTdd = boostUseTdd
-        }
-
         if let v = try? container.decode(Bool.self, forKey: .boostAutosensWhenNoTdd) {
             preferences.boostAutosensWhenNoTdd = v
         }
@@ -558,10 +550,6 @@ extension Preferences: Decodable {
 
         if let v = try? container.decode(Decimal.self, forKey: .boostDynIsfAdjustmentFactor) {
             preferences.boostDynIsfAdjustmentFactor = max(1, min(300, v))
-        }
-
-        if let v = try? container.decode(Bool.self, forKey: .boostEnableCircadianIsf) {
-            preferences.boostEnableCircadianIsf = v
         }
         if let v = try? container.decode(Decimal.self, forKey: .boostBolus) {
             preferences.boostBolus = max(0.1, min(10, v))

@@ -147,30 +147,16 @@ extension DynamicSettings {
 
                 if state.dynamicSensitivityType != .disabled {
                     if state.dynamicSensitivityType == .logarithmic {
-                        SettingInputSection(
-                            decimalValue: $state.adjustmentFactor,
-                            booleanValue: $booleanPlaceholder,
-                            shouldDisplayHint: shouldDisplayHintBinding,
-                            selectedVerboseHint: verboseHintBinding(label: String(localized: "Adjustment Factor (AF)")),
-                            // TODO?: include conditional links to Desmos logarithmic graphs based on which .glucose setting is used
-                            units: state.units,
-                            type: .decimal("adjustmentFactor"),
-                            label: String(localized: "Adjustment Factor (AF)"),
-                            miniHint: String(localized: "Alter the rate of Dynamic ISF (Sensitivity) adjustments."),
-                            verboseHint:
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text("Default: 80%").bold()
-                                Text(
-                                    "The Adjustment Factor (AF) allows you to control how quickly and effectively Dynamic ISF responds to changes in glucose levels."
-                                )
-                                Text(
-                                    "Adjusting this value not only can adjust how quickly your sensitivity will respond to changing glucose readings, but also at what glucose readings you reach your Autosens Max/Min limits."
-                                )
-                                Text(
-                                    "Increasing this setting can make ISF adjustments quicker, but will also change the glucose value that coincides with the ISF used at your Autosens Max and Autosens Min limits. Likewise, decreasing this setting can make ISF adjustments slower and will also change the glucose value that coincides with the ISF used when it reaches the Autosens Max and Autosens Min limits. It is best to utilize the Desmos graphs from TrioDocs.org to optimize all Dynamic Settings."
-                                )
-                            }
-                        )
+                        // Logarithmic runs Boost's Dynamic ISF in every mode (BoostIsfSource), so Trio's
+                        // logarithmic Adjustment Factor is not used.
+                        Section {
+                            Text(
+                                "Logarithmic uses Boost's Dynamic ISF, whether Boost is Active, in Shadow or Off. Its settings, including its Adjustment Factor, are in Feature Settings under Boost Dynamic ISF, inside Advanced Boost Settings when Boost is on. Adjust Basal does not apply."
+                            )
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        }
+                        .listRowBackground(Color.chart)
                     } else {
                         SettingInputSection(
                             decimalValue: $state.adjustmentFactorSigmoid,
@@ -223,28 +209,31 @@ extension DynamicSettings {
                         }
                     )
 
-                    SettingInputSection(
-                        decimalValue: $decimalPlaceholder,
-                        booleanValue: $state.tddAdjBasal,
-                        shouldDisplayHint: shouldDisplayHintBinding,
-                        selectedVerboseHint: verboseHintBinding(label: String(localized: "Adjust Basal")),
-                        units: state.units,
-                        type: .boolean,
-                        label: String(localized: "Adjust Basal"),
-                        miniHint: String(localized: "Use Dynamic Ratio to adjust basal rates."),
-                        verboseHint: VStack(alignment: .leading, spacing: 10) {
-                            Text("Default: OFF").bold()
-                            Text(
-                                "Turn this setting on to give basal adjustments more agility. Keep this setting off if your basal needs are not highly variable."
-                            )
-                            Text(
-                                "Enabling Adjust Basal replaces the standard Autosens Ratio calculation with its own Autosens Ratio calculated as such:"
-                            )
-                            Text("Autosens Ratio =\n(Weighted Average of TDD) / (10-day Average of TDD)")
-                            Text("New Basal Profile =\n(Current Basal Profile) × (Autosens Ratio)")
-                        },
-                        headerText: String(localized: "Dynamic-dependent Features")
-                    )
+                    // Logarithmic runs Boost's Dynamic ISF, which does not adjust basal from the TDD ratio.
+                    if state.dynamicSensitivityType != .logarithmic {
+                        SettingInputSection(
+                            decimalValue: $decimalPlaceholder,
+                            booleanValue: $state.tddAdjBasal,
+                            shouldDisplayHint: shouldDisplayHintBinding,
+                            selectedVerboseHint: verboseHintBinding(label: String(localized: "Adjust Basal")),
+                            units: state.units,
+                            type: .boolean,
+                            label: String(localized: "Adjust Basal"),
+                            miniHint: String(localized: "Use Dynamic Ratio to adjust basal rates."),
+                            verboseHint: VStack(alignment: .leading, spacing: 10) {
+                                Text("Default: OFF").bold()
+                                Text(
+                                    "Turn this setting on to give basal adjustments more agility. Keep this setting off if your basal needs are not highly variable."
+                                )
+                                Text(
+                                    "Enabling Adjust Basal replaces the standard Autosens Ratio calculation with its own Autosens Ratio calculated as such:"
+                                )
+                                Text("Autosens Ratio =\n(Weighted Average of TDD) / (10-day Average of TDD)")
+                                Text("New Basal Profile =\n(Current Basal Profile) × (Autosens Ratio)")
+                            },
+                            headerText: String(localized: "Dynamic-dependent Features")
+                        )
+                    }
                 }
             }
             .listSectionSpacing(sectionSpacing)

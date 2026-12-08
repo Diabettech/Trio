@@ -40,9 +40,9 @@ extension Settings {
         @Published var boostV5TrancheFraction: Decimal = 0.5
         @Published var boostV5TrancheThreshold: Decimal = 0.48
         @Published var boostV5PostRescueTightRampTrial: Bool = false
-        @Published var boostUseTdd: Bool = false
+        /// Read only: set by Trio's Dynamic ISF setting, shown in the Boost Dynamic ISF section.
+        @Published var boostIsfSource: BoostIsfSource = .profile
         @Published var boostAutosensWhenNoTdd: Bool = true
-        @Published var boostEnableCircadianIsf: Bool = false
         @Published var boostDynIsfNormalTarget: Decimal = 99
         @Published var boostDynIsfBgCap: Decimal = 210
         @Published var boostDynIsfVelocity: Decimal = 100
@@ -132,10 +132,9 @@ extension Settings {
                 boostV5TrancheThreshold = $0 }
             subscribePreferencesSetting(\.boostV5PostRescueTightRampTrial, on: $boostV5PostRescueTightRampTrial) {
                 boostV5PostRescueTightRampTrial = $0 }
-            subscribePreferencesSetting(\.boostUseTdd, on: $boostUseTdd) { boostUseTdd = $0 }
+            boostIsfSource = settingsManager.preferences.boostIsfSource
             subscribePreferencesSetting(\.boostAutosensWhenNoTdd, on: $boostAutosensWhenNoTdd) {
                 boostAutosensWhenNoTdd = $0 }
-            subscribePreferencesSetting(\.boostEnableCircadianIsf, on: $boostEnableCircadianIsf) { boostEnableCircadianIsf = $0 }
             subscribePreferencesSetting(\.boostDynIsfNormalTarget, on: $boostDynIsfNormalTarget) { boostDynIsfNormalTarget = $0 }
             subscribePreferencesSetting(\.boostDynIsfBgCap, on: $boostDynIsfBgCap) { boostDynIsfBgCap = $0 }
             subscribePreferencesSetting(\.boostDynIsfVelocity, on: $boostDynIsfVelocity) { boostDynIsfVelocity = $0 }

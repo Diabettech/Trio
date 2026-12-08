@@ -144,6 +144,7 @@ enum BoostV1Determination {
         iobData: [IobResult],
         mealData: ComputedCarbs,
         orefAutosensRatio: Decimal,
+        profileSens: Decimal,
         glucoseStatus: GlucoseStatus,
         glucose: [BloodGlucose],
         microBolusAllowed: Bool,
@@ -185,10 +186,9 @@ enum BoostV1Determination {
             maxBg = min(maxBg, pre)
         }
 
-        // Sensitivity, as OpenAPSBoostPlugin builds it: the override-adjusted profile ISF, scaled by
-        // the activity profile %, with autosens folded in at target where it applies.
-        let baseSensitivity = profile.sens ?? profile.sensitivityFor(time: currentTime)
-        let profileSens = trioCustomOrefVariables.override(sensitivity: baseSensitivity)
+        // Sensitivity, as OpenAPSBoostPlugin builds it: `profileSens` (the override-adjusted profile
+        // ISF, or Trio's sigmoid ISF when Trio's Dynamic ISF is set to sigmoid; BoostIsfSource), scaled
+        // by the activity profile %, with autosens folded in at target where it applies.
         let autosens = BoostISF.AutosensContext.make(
             orefRatio: orefAutosensRatio,
             isTempTarget: profile.temptargetSet ?? false,
@@ -289,7 +289,8 @@ enum BoostV1Determination {
             boostScale: dbl(preferences.boostScale) * recoveryScale,
             boostPercentScale: dbl(preferences.boostPercentScale),
             enableBoostPercentScale: preferences.boostEnablePercentScale,
-            enableCircadianISF: preferences.boostEnableCircadianIsf,
+            // Removed in AAPS 6.4.0 (a558eb1d0f); the engine port keeps the field.
+            enableCircadianISF: false,
             recentLowBG: recentLow60,
             dynIsfMode: true
         )

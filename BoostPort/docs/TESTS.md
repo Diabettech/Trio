@@ -29,7 +29,6 @@ was confirmed to build with **exit 0** before landing.
 | BoostMlFeatureBuilderTests | 6 | ✅ |
 | BoostTreeModelTests | 4 | ✅ |
 | BoostV5EngineTests | 7 | ✅ |
-| CircadianISFTests | 6 | ✅ |
 | DynIsfTests | 19 | ✅ |
 | IsfShadowEmaTests | 14 | ✅ |
 | MealHypothesisTests | 16 | ✅ |
@@ -39,7 +38,7 @@ was confirmed to build with **exit 0** before landing.
 | PostExerciseRecoveryTests | 14 | ✅ |
 | SleepHistoryTrackerTests | 10 | ✅ |
 | SleepStateDetectorTests | 21 | ✅ |
-| **Total** | **193** | **0 failures** |
+| **Total** | **187** | **0 failures** |
 
 ## Coverage notes
 

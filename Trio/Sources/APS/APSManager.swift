@@ -1348,11 +1348,13 @@ final class BaseAPSManager: APSManager, Injectable {
     /// a setting, so it lives in UserDefaults, as the other Boost stores do.
     private func reconcileBoostSensitivitySettings() {
         var prefs = settingsManager.preferences
-        guard prefs.boostMode != .off else { return }
+        // With Boost off, velocity matters only when Logarithmic runs Boost's ISF in stock oref.
+        guard prefs.boostMode != .off || prefs.boostIsfSource == .boostDynamic else { return }
 
         let lastUseTddKey = "boost.lastUseTdd"
         let lastUseTdd = UserDefaults.standard.object(forKey: lastUseTddKey) as? Bool
-        let useTdd = prefs.boostUseTdd
+        // Boost's TDD-based ISF is on when Trio's Dynamic ISF is set to logarithmic (BoostIsfSource).
+        let useTdd = prefs.boostIsfSource == .boostDynamic
         let velocityOnPct = Double(truncating: Preferences().boostDynIsfVelocity as NSNumber)
         let r = DynIsf.reconcileSensitivitySettings(
             useTdd: useTdd,
@@ -1367,7 +1369,9 @@ final class BaseAPSManager: APSManager, Injectable {
         settingsManager.preferences = prefs // persists + notifies via SettingsManager.didSet
 
         let what = "BG impact on ISF set to \(Int(r.velocityPct))%"
-        let why = r.zeroedVelocity ? "TDD-based ISF is off" : "TDD-based ISF was switched on"
+        let why = r.zeroedVelocity
+            ? "Trio's Dynamic ISF is not set to Logarithmic"
+            : "Trio's Dynamic ISF was set to Logarithmic"
         debug(.loop, "Boost sensitivity settings: \(what) (\(why))")
         let content = Alert.Content(
             title: String(localized: "Boost sensitivity settings"),

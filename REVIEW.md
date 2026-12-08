@@ -47,7 +47,11 @@ checklist in the global instructions and items 23 to 27 below.
 
 1. Every dosing-affecting change is gated on `boostMode == .active`. With the mode `Off` or
    `Shadow` the determination (units, rate, insulinReq, forecasts) is byte-identical to stock
-   Trio. No test asserts this; the reviewer checks each new branch for the gate.
+   Trio. One exception, by the owner's decision of 8 December 2026: with Trio's Dynamic ISF set to
+   Logarithmic, stock oref takes its ISF from Boost's Dynamic ISF in every mode (`BoostIsfSource`,
+   the `boostIsf` branches in `DetermineBasalGenerator`), held to the autosens limits and giving way to
+   a temp target that sets its own ratio outside Active (`limitBoostIsf`). No test asserts the rest; the reviewer
+   checks each new branch for the gate.
 2. New dosing logic ships default off or shadow-only, reaches Active only after its shadow output
    has been looked at, and in shadow is computed from the Boost-flavoured determination rather
    than the stock one, so the logged would-be dose predicts what Active would do.
@@ -165,6 +169,7 @@ checklist in the global instructions and items 23 to 27 below.
 | Composed-floor wiring never compiled: missing pbxproj entry, `import BoostV5Core`, argument order, hidden by a piped exit code (`bf4834c8e`) | Items 17 and 18; `ComposedFloorTests` for the gate decision |
 | Auto-config file missing from pbxproj and wrongly imported (`8209f6134`) | Item 17 |
 | Upstream's PumpStatusStorageTests "A suspend and resume are stored in order" failed once in a full serial Trio Tests run on 29 November 2026 (two rows in swapped order) and passed 6 of 6 alone, three times on boost-step-feeds and three on boost-in-trio 3c58898a6: a flake under load, not Boost | Pre-existing; nothing yet. Run alone before calling a failure in it real |
+| Hosted Boost tests read the host app's live activity snapshot, 8 December 2026: `BoostV1DeterminationTests` "The V1 tiers see the set Boost max IOB" failed every run after about 01:00, because the simulator's own sleep detector wrote a SLEEPING snapshot dated now, and the 30-minute freshness check (`now.timeIntervalSince(snap.updatedAt) <= 1800`) accepts a snapshot dated after the test's fixed October clock, so the gate closed on `sleep`. Setting the snapshot to nil in the test did not clear it | Pre-existing; nothing yet. A Boost-tier test that fails at night is checked against the gate's `closedBy` before it is called a fault |
 | Upstream moved the app to synchronized folders (nightscout dev, November 2026); the 29 November sync kept explicit entries only for the 24 BoostV5Core and 3 smoothing sources (`b57796a35`) | Item 17, by hand; the package build compiles the core directory whole, so only the full simulator build (item 18) catches a core file missing from the project |
 | Ported against upstream AAPS rather than the running build: stale v9 hypo model, HR-only sleep detector, a boost window prototyped and reverted (`AUDIT.md`, `9e54a08da`) | Items 11 and 13 |
 | What-if previews mutated persisted Boost state (`71b9c9941`) | Item 7; no test |
