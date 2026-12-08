@@ -322,6 +322,7 @@
 				Sources/Localizations/Main/Localizable.xcstrings,
 				Sources/Services/LiveActivity/LiveActivityAttributes.swift,
 				Sources/Services/LiveActivity/LiveActivityGlucoseStyle.swift,
+				Sources/Services/LiveActivity/MealTimeReminderMetadata.swift,
 			);
 			target = 6B1A8D162B14D91500E76752 /* LiveActivityExtension */;
 		};
@@ -349,6 +350,7 @@
 				Sources/Models/TempTargetPresetWatch.swift,
 				Sources/Models/WatchComplicationValue.swift,
 				Sources/Models/WatchMessageKeys.swift,
+				Sources/Models/WatchUsageMode.swift,
 			);
 			target = BDFF797B2D25AA870016C40C /* Trio Watch App */;
 		};
@@ -1684,7 +1686,7 @@
 			repositoryURL = "https://github.com/Swinject/Swinject";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.7.1;
+				minimumVersion = 2.10.0;
 			};
 		};
 		38B17B6425DD90E0005CAE3D /* XCRemoteSwiftPackageReference "SwiftDate" */ = {

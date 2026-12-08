@@ -31,11 +31,22 @@ extension Home {
         @ObservationIgnored @Injected() var bluetoothManager: BluetoothStateManager!
         @ObservationIgnored @Injected() var therapyProfileManager: TherapyProfileManager!
         @ObservationIgnored @Injected() var iobService: IOBService!
+        @ObservationIgnored @Injected() var mealTimeReminderService: MealTimeReminderService!
         @ObservationIgnored @Injected() var fileStorage: FileStorage!
         @ObservationIgnored @Injected() var unlockmanager: UnlockManager!
 
         var cgmStateModel: CGMSettings.StateModel {
             CGMSettings.StateModel.shared
+        }
+
+        @MainActor var pendingMealTimeReminder: PendingMealTimeReminder? {
+            guard resolver != nil else { return nil }
+            return mealTimeReminderService.pendingReminder
+        }
+
+        @MainActor func cancelMealTimeReminder() {
+            guard resolver != nil else { return }
+            mealTimeReminderService.cancelPendingReminders()
         }
 
         private let timer = DispatchTimer(timeInterval: 30)
@@ -492,6 +503,9 @@ extension Home {
                 await self.setupPumpSettings()
                 await self.setupCGMSettings()
                 self.registerObservers()
+                // After registering, so a change made meanwhile is not missed. This task is not on
+                // the main actor, and SwiftUI reads the name on the main thread.
+                await self.updateActiveTherapyProfileName()
 
                 // Set up the NSFetchedResultsControllers. These are bound to the viewContext,
                 // so `performFetch` and the initial population must run on the main actor.
@@ -549,12 +563,12 @@ extension Home {
                 .store(in: &subscriptions)
         }
 
-        private func updateActiveTherapyProfileName() {
+        /// Main actor because SwiftUI reads `activeTherapyProfileName` while drawing the chart.
+        @MainActor func updateActiveTherapyProfileName() {
             activeTherapyProfileName = therapyProfileManager.profiles().count > 1 ? therapyProfileManager.activeProfileName : nil
         }
 
         private func registerObservers() {
-            updateActiveTherapyProfileName()
             broadcaster.register(TherapyProfilesObserver.self, observer: self)
             broadcaster.register(DeterminationObserver.self, observer: self)
             broadcaster.register(SettingsObserver.self, observer: self)
@@ -921,7 +935,7 @@ extension Home {
             switch manager {
             case let g7 as G7CGMManager:
                 // Once a G7 enters grace period, `sensorExpiresAt` is in the past
-                // and would collapse the bobble countdown to "< 1 min" while the arc
+                // and would collapse the bobble countdown to "<1m" while the arc
                 // (driven by lifecycle.percentComplete against `sensorEndsAt`) is
                 // still mid-progress. Fall back to `sensorEndsAt` so bobble and
                 // arc agree, and the user sees grace-period time remaining.
@@ -1091,7 +1105,10 @@ extension Home.StateModel:
     }
 
     func therapyProfilesDidChange() {
-        updateActiveTherapyProfileName()
+        // TherapyProfileManager notifies on the main queue.
+        MainActor.assumeIsolated {
+            updateActiveTherapyProfileName()
+        }
     }
 
     func basalProfileDidChange(_: [BasalProfileEntry]) {
