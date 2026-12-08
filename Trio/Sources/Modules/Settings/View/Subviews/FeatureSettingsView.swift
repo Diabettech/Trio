@@ -105,8 +105,6 @@ struct FeatureSettingsView: BaseView {
                     }
                 }
                 .listRowBackground(Color.chart)
-            } else if state.boostIsfSource == .boostDynamic {
-                BoostDynamicIsfSection(state: state)
             }
         }
         .scrollContentBackground(.hidden)
@@ -224,12 +222,14 @@ private struct BoostAdvancedSettingsView: View {
             }
             .listRowBackground(Color.chart)
 
-            BoostDynamicIsfSection(state: state)
-
             Section(
                 header: Text("Boost Night Mode — timing & gating"),
                 footer: Text("Enable and BG offset are on the main screen.")
             ) {
+                BoostGlucoseSliderRow(
+                    title: "High temp target above", info: BoostSettingInfo.normalTarget,
+                    valueMgdl: $state.boostDynIsfNormalTarget, rangeMgdl: 70 ... 120, units: state.units
+                )
                 BoostSliderRow(
                     title: "Start hour", info: BoostSettingInfo.nightStart,
                     value: $state.boostNightModeStartHour, range: 0 ... 23, step: 1
@@ -493,66 +493,6 @@ private struct BoostToggleRow: View {
     }
 }
 
-/// Boost's Dynamic ISF settings. Shown under Advanced Boost Settings, and on the Feature Settings screen
-/// itself when Boost is Off and Trio's Dynamic ISF is set to Logarithmic, since they then set stock
-/// Trio's ISF and the Advanced screen is hidden.
-private struct BoostDynamicIsfSection: View {
-    @ObservedObject var state: Settings.StateModel
-
-    var body: some View {
-        Section(
-            header: Text("Boost Dynamic ISF"),
-            footer: Text(
-                "Applies in Active mode, and with Trio's Dynamic ISF set to Logarithmic also when Boost is Off or in Shadow."
-            )
-        ) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("ISF")
-                    Spacer()
-                    Text(state.boostIsfSource.label).foregroundStyle(.secondary)
-                }
-                BoostInfoText(BoostSettingInfo.isfSource)
-            }
-            if state.boostIsfSource == .profile {
-                BoostToggleRow(
-                    title: "Autosens without TDD", info: BoostSettingInfo.autosensWhenNoTdd,
-                    isOn: $state.boostAutosensWhenNoTdd
-                )
-            }
-            BoostGlucoseSliderRow(
-                title: "Normal target", info: BoostSettingInfo.normalTarget,
-                valueMgdl: $state.boostDynIsfNormalTarget, rangeMgdl: 70 ... 120, units: state.units
-            )
-            BoostGlucoseSliderRow(
-                title: "BG cap", info: BoostSettingInfo.bgCap,
-                valueMgdl: $state.boostDynIsfBgCap, rangeMgdl: 100 ... 300, units: state.units
-            )
-            if state.boostIsfSource == .boostDynamic {
-                BoostSliderRow(
-                    title: "Velocity %", info: BoostSettingInfo.velocity,
-                    value: $state.boostDynIsfVelocity, range: 0 ... 100, step: 5
-                )
-                BoostSliderRow(
-                    title: "Adjustment factor %", info: BoostSettingInfo.adjustmentFactor,
-                    value: $state.boostDynIsfAdjustmentFactor, range: 1 ... 300, step: 1
-                )
-            }
-        }
-        .listRowBackground(Color.chart)
-    }
-}
-
-private extension BoostIsfSource {
-    var label: String {
-        switch self {
-        case .profile: return "Profile (Dynamic ISF off)"
-        case .boostDynamic: return "Boost, from TDD (Logarithmic)"
-        case .trioSigmoid: return "Trio sigmoid"
-        }
-    }
-}
-
 private struct BoostInfoText: View {
     let text: String
     init(_ text: String) { self.text = text }
@@ -614,15 +554,8 @@ private enum BoostSettingInfo {
         "The remainder is released when the rule's probability exceeds this. Higher withholds more. A value you set here yourself is kept; set it back to 0.48 to hand it back to auto-config."
     static let postRescueTrial =
         "Within-user trial. On randomised treatment days the post-rescue rebound guard is capped at 60% and applies across the whole window instead of switching off above 170 mg/dL. Neither arm can deliver more insulin than the current behaviour. Leave OFF unless you are enrolled."
-    static let isfSource =
-        "Set by Trio's Dynamic ISF setting. Off: profile ISF. Logarithmic: Boost's ISF from Total Daily Dose, which also replaces Trio's logarithmic formula when Boost is Off or in Shadow. Sigmoid: Trio's sigmoid ISF. Away from Logarithmic, Velocity is set to 0, and choosing Logarithmic again sets it back to its default."
-    static let autosensWhenNoTdd =
-        "When TDD-based ISF is off, let Autosens adjust ISF, basal, target and carb absorption. When this is off as well, no sensitivity adjustment is applied. No effect when TDD-based ISF is on, since TDD owns sensitivity then."
-    static let normalTarget = "Reference BG target for ISF calculation. Default: 99 mg/dL"
-    static let bgCap = "BG above this value is softened to reduce ISF aggressiveness at very high BG. Default: 210 mg/dL"
-    static let velocity =
-        "Controls how much your current blood glucose level affects ISF. At 100%, ISF is fully adjusted by BG (higher BG = stronger ISF). At 50%, only half the BG-driven adjustment is applied. At 0%, BG has no effect and ISF stays at the target-level value regardless of current BG. Default: 100"
-    static let adjustmentFactor = "Scale the calculated TDD by this percentage. Default: 100"
+    static let normalTarget =
+        "A temp target above this switches Boost off. Default: 99 mg/dL"
     static let nightStart = "Start of the Night Mode window (hour, 24h). Default: 22"
     static let nightEnd =
         "End of the Night Mode window (hour, 24h), in the phone's time zone. Night mode can continue after this for up to Sleep-in Hours while the step count stays low. Default: 7"

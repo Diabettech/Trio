@@ -27,10 +27,10 @@ import Testing
         return p
     }
 
-    private func preferences(_ mode: BoostMode, boostMaxIOB: Decimal = 12, isf: BoostIsfSource = .profile) -> Preferences {
+    private func preferences(_ mode: BoostMode, boostMaxIOB: Decimal = 12, dynamicIsf: DynamicIsfState = .off) -> Preferences {
         var p = Preferences()
-        p.useNewFormula = isf != .profile
-        p.sigmoid = isf == .trioSigmoid
+        p.useNewFormula = dynamicIsf != .off
+        p.sigmoid = dynamicIsf == .sigmoid
         p.boostMaxIOB = boostMaxIOB
         p.curve = .rapidActing
         p.useCustomPeakTime = false
@@ -74,31 +74,24 @@ import Testing
         glucose: Decimal = 190,
         delta: Decimal = 6,
         boostMaxIOB: Decimal = 12,
-        isf: BoostIsfSource = .profile,
+        dynamicIsf: DynamicIsfState = .off,
         tdd: Decimal = 0,
-        highTempTarget: Decimal? = nil
+        autosens: Decimal = 1.0
     ) throws -> Determination? {
-        var profile = profile()
-        if let highTempTarget {
-            profile.temptargetSet = true
-            profile.minBg = highTempTarget
-            profile.maxBg = highTempTarget
-            profile.highTemptargetRaisesSensitivity = true
-        }
         let readingTime = now.addingTimeInterval(-1800)
         let readings = [BloodGlucose(
             sgv: 120, date: Decimal(readingTime.timeIntervalSince1970 * 1000), dateString: readingTime, glucose: 120
         )]
         return try DeterminationGenerator.determineBasal(
-            profile: profile,
-            preferences: preferences(mode, boostMaxIOB: boostMaxIOB, isf: isf),
+            profile: profile(),
+            preferences: preferences(mode, boostMaxIOB: boostMaxIOB, dynamicIsf: dynamicIsf),
             currentTemp: TempBasal(duration: 0, rate: 0, temp: .absolute, timestamp: now),
             iobData: iob(0.2),
             mealData: ComputedCarbs(
                 carbs: 0, mealCOB: 0, currentDeviation: 0, maxDeviation: 0, minDeviation: 0,
                 slopeFromMaxDeviation: 0, slopeFromMinDeviation: 0, allDeviations: [0, 0, 0, 0, 0], lastCarbTime: 0
             ),
-            autosensData: Autosens(ratio: 1.0, newisf: nil),
+            autosensData: Autosens(ratio: autosens, newisf: nil),
             glucoseStatus: GlucoseStatus(
                 delta: delta, glucose: glucose, noise: 0, shortAvgDelta: 4, longAvgDelta: 3, date: now,
                 lastCalIndex: nil, device: "test"
@@ -111,39 +104,27 @@ import Testing
         )
     }
 
-    @Test("Trio's Dynamic ISF setting picks the ISF in every Boost mode") func isfFollowsTrioSetting() throws {
-        // Off: the profile ISF of 40, with Boost active as without it.
-        #expect(try run(.active, tdd: 40)?.isf == 40)
-        #expect(try run(.off, tdd: 40)?.isf == 40)
-        // Logarithmic: Boost's TDD-based ISF in place of Trio's logarithmic formula. Active is unclamped, as in
-        // AAPS; off (and shadow's stock determination, which takes the off path) holds it to the autosens
-        // limits, here profile 40 ÷ autosens max 1.2 = 33.3, since a TDD of 40 gives about 30.
-        // Stock oref reports its ISF rounded to a whole number, the V1 engine to 0.1, so the two paths are
-        // compared to within that rounding.
-        func same(_ v1: Decimal?, _ stock: Decimal?) -> Bool {
+    @Test("Boost active uses the ISF Trio presents, whatever Trio's Dynamic ISF setting") func trioIsf() throws {
+        // Boost scales Trio's ISF by its activity profile %, read from the host app's live snapshot, which
+        // the freshness check accepts against this test's October clock (REVIEW.md), so it is read here too.
+        let snap = BoostActivityStore.shared.snapshot
+        let percent = snap.map { now.timeIntervalSince($0.updatedAt) <= 1800 ? Decimal($0.profilePercent) : 100 } ?? 100
+        // Stock oref reports its ISF rounded to a whole number, the V1 engine to 0.1.
+        func boostMatches(_ v1: Decimal?, stock: Decimal?) -> Bool {
             guard let v1, let stock else { return false }
-            return abs(v1 - stock) <= 0.5
+            return abs(v1 - stock * 100 / percent) <= 50 / percent + 0.05 // stock's ±0.5, scaled, plus V1's 0.05
         }
-        let boostLog = try #require(try run(.active, isf: .boostDynamic, tdd: 40)?.isf)
-        #expect(boostLog < 32)
-        let offLog = try #require(try run(.off, isf: .boostDynamic, tdd: 40))
-        #expect(offLog.isf == 33)
-        // A TDD that leaves Boost's ISF inside the limits gives the same ISF with Boost active and off.
-        let insideActive = try #require(try run(.active, isf: .boostDynamic, tdd: 30)?.isf)
-        #expect(insideActive > 34 && insideActive < 57)
-        #expect(same(insideActive, try run(.off, isf: .boostDynamic, tdd: 30)?.isf))
-        #expect(offLog.reason.contains("Dynamic ISF: Boost"))
-        #expect(!offLog.reason.contains("Logarithmic formula"))
-        // A high temp target that raises sensitivity replaces Boost's ISF outside active mode, as it replaces
-        // Trio's dynamic ratio in stock: the same ISF as with Dynamic ISF off.
-        let stockTempTarget = try #require(try run(.off, tdd: 40, highTempTarget: 150)?.isf)
-        #expect(stockTempTarget > 40)
-        #expect(try run(.off, isf: .boostDynamic, tdd: 40, highTempTarget: 150)?.isf == stockTempTarget)
-        // Sigmoid: Boost active doses with Trio's sigmoid ISF, the value stock Trio uses.
-        let stockSigmoid = try #require(try run(.off, isf: .trioSigmoid, tdd: 40)?.isf)
-        #expect(abs(stockSigmoid - 40) > 1)
-        #expect(abs(stockSigmoid - boostLog) > 1)
-        #expect(same(try run(.active, isf: .trioSigmoid, tdd: 40)?.isf, stockSigmoid))
+        // Dynamic ISF off: the profile ISF of 40, divided by autosens when it moves, as in stock.
+        for ratio: Decimal in [1.0, 1.3] {
+            let stock = try #require(try run(.off, tdd: 40, autosens: ratio)?.isf)
+            #expect(stock == (40 / ratio).jsRounded())
+            #expect(boostMatches(try run(.active, tdd: 40, autosens: ratio)?.isf, stock: stock))
+        }
+        for state in [DynamicIsfState.logrithmic, .sigmoid] {
+            let stock = try #require(try run(.off, dynamicIsf: state, tdd: 40)?.isf)
+            #expect(abs(stock - 40) > 1) // Trio's dynamic ISF moved it
+            #expect(boostMatches(try run(.active, dynamicIsf: state, tdd: 40)?.isf, stock: stock))
+        }
     }
 
     @Test("Active mode runs the V1 engine and carries its telemetry") func activeRunsV1() throws {

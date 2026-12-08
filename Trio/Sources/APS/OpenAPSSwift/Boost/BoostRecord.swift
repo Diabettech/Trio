@@ -434,7 +434,7 @@ extension OpenAPS {
         glucose: [BloodGlucose],
         profile: Profile,
         preferences: Preferences,
-        trioCustomOrefVariables: TrioCustomOrefVariables,
+        trioCustomOrefVariables _: TrioCustomOrefVariables,
         recentSmb60: Double,
         clock: Date,
         dose d: (doser: String, limit: BoostLimit, brake: String?, limitU: Double?, raises: [BoostRaise]),
@@ -451,7 +451,6 @@ extension OpenAPS {
         // The dosing ISF is stated only in V1's reason ("Dosing sensitivity: 40.23 …").
         let dosingIsf = v1Reason.range(of: #"Dosing sensitivity: (-?[0-9.]+)"#, options: .regularExpression)
             .flatMap { Double(v1Reason[$0].split(separator: " ").last ?? "") }
-        let useTdd = preferences.boostIsfSource == .boostDynamic
         return BoostRecord(
             version: BoostVersion.synced,
             mode: mode.rawValue,
@@ -494,9 +493,11 @@ extension OpenAPS {
                 profile: dbl(profile.sens ?? profile.sensitivityFor(time: clock)),
                 current: det.isf.map(dbl),
                 dosing: dosingIsf,
-                useTdd: useTdd,
-                tdd: useTdd ? dbl(trioCustomOrefVariables.tdd(profile: profile)) : nil,
-                velocityPct: BoostISF.effectiveVelocity(preferences) * 100,
+                // Boost's TDD-based ISF was removed on 8 December 2026: Boost uses Trio's ISF. The fields stay
+                // because AAPS writes the same record.
+                useTdd: false,
+                tdd: nil,
+                velocityPct: 0,
                 autosens: det.sensitivityRatio.map(dbl),
                 activityPct: activityPct
             ),

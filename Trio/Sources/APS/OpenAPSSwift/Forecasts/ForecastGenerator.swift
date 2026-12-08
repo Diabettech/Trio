@@ -20,8 +20,7 @@ enum ForecastGenerator {
         naiveEventualGlucose _: Decimal,
         eventualGlucose: Decimal,
         threshold: Decimal,
-        currentTime: Date,
-        boostIsfAt: ((Decimal) -> Decimal)? = nil
+        currentTime: Date
     ) -> ForecastResult {
         let profileCarbRatio = profile.carbRatio ?? profile.carbRatioFor(time: currentTime)
         let adjustedCarbRatio: Decimal
@@ -72,8 +71,7 @@ enum ForecastGenerator {
             dynamicIsfState: preferences.dynamicIsfState(profile: profile, trioCustomOrefVariables: trioCustomOrefVariables),
             insulinFactor: dynamicIsfResult?.insulinFactor,
             tdd: trioCustomOrefVariables.tdd(profile: profile),
-            adjustmentFactorLogrithmic: profile.adjustmentFactor,
-            boostIsfAt: boostIsfAt
+            adjustmentFactorLogrithmic: profile.adjustmentFactor
         )
 
         let cobResult = forecastCOB(
@@ -96,8 +94,7 @@ enum ForecastGenerator {
             dynamicIsfState: preferences.dynamicIsfState(profile: profile, trioCustomOrefVariables: trioCustomOrefVariables),
             insulinFactor: dynamicIsfResult?.insulinFactor,
             tdd: trioCustomOrefVariables.tdd(profile: profile),
-            adjustmentFactorLogrithmic: profile.adjustmentFactor,
-            boostIsfAt: boostIsfAt
+            adjustmentFactorLogrithmic: profile.adjustmentFactor
         )
 
         let ztResult = forecastZT(
@@ -108,8 +105,7 @@ enum ForecastGenerator {
             dynamicIsfState: preferences.dynamicIsfState(profile: profile, trioCustomOrefVariables: trioCustomOrefVariables),
             insulinFactor: dynamicIsfResult?.insulinFactor,
             tdd: trioCustomOrefVariables.tdd(profile: profile),
-            adjustmentFactorLogrithmic: profile.adjustmentFactor,
-            boostIsfAt: boostIsfAt
+            adjustmentFactorLogrithmic: profile.adjustmentFactor
         )
 
         // Boost active derives the min-prediction gate from the insulin peak (AAPS ((peak+30)/60)·12);

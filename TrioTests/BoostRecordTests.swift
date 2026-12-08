@@ -238,7 +238,7 @@ import Testing
         let dayLater = BoostRecord.forUpload(det, enacted: false, preferences: Preferences(), now: at.addingTimeInterval(86401))
         #expect(dayLater?.settings != nil)
         var changed = Preferences()
-        changed.boostDynIsfVelocity = 50
+        changed.boostDynIsfNormalTarget = 110
         #expect(BoostRecord.forUpload(det, enacted: false, preferences: changed, now: at)?.settings != nil)
     }
 
@@ -252,7 +252,7 @@ import Testing
         let a = BoostRecord.settingsSnapshot(p)
         #expect(a.values["boostMode"] != nil && a.values["max_iob"] != nil && a.values["useNewFormula"] == nil)
         #expect(a.hash.count == 16)
-        p.boostDynIsfVelocity = 50
+        p.boostDynIsfNormalTarget = 110
         #expect(BoostRecord.settingsSnapshot(p).hash != a.hash)
     }
 

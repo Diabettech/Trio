@@ -54,14 +54,8 @@ struct Preferences: JSON, Equatable {
     var threshold_setting: Decimal = 60
     var updateInterval: Decimal = 20
     var boostMode: BoostMode = .off
-    // Boost DynISF (V1). Whether it is on follows Trio's Dynamic ISF setting (BoostIsfSource).
-    // With TDD-based ISF off, let oref autosens adapt ISF, basal, target and carbohydrate absorption
-    // (AAPS ApsBoostAutosensWhenNoTdd, default on from 1c6358ac6c). No effect with TDD on.
-    var boostAutosensWhenNoTdd: Bool = true
+    // A temp target above this switches Boost off (unless boostAllowWithHighTt, which has no settings row).
     var boostDynIsfNormalTarget: Decimal = 99
-    var boostDynIsfBgCap: Decimal = 210
-    var boostDynIsfVelocity: Decimal = 100 // percent
-    var boostDynIsfAdjustmentFactor: Decimal = 100 // percent
     // V1 tier-engine SMB sizing (AAPS DetermineBasalBoost). Not shown in the settings screens, apart from
     // Boost max IOB: V6 replaces V1's SMB on the cycles it runs, but V1's dose still bounds V6 in the
     // non-meal states and the post-rescue window, and is what is delivered whenever V6 stands aside.
@@ -243,11 +237,7 @@ extension Preferences {
         case threshold_setting
         case updateInterval
         case boostMode
-        case boostAutosensWhenNoTdd
         case boostDynIsfNormalTarget
-        case boostDynIsfBgCap
-        case boostDynIsfVelocity
-        case boostDynIsfAdjustmentFactor
         case boostBolus
         case boostMaxIOB
         case boostMaxIOBMigrated
@@ -531,25 +521,8 @@ extension Preferences: Decodable {
             preferences.boostMode = boostMode
         }
 
-        if let v = try? container.decode(Bool.self, forKey: .boostAutosensWhenNoTdd) {
-            preferences.boostAutosensWhenNoTdd = v
-        }
-
         if let v = try? container.decode(Decimal.self, forKey: .boostDynIsfNormalTarget) {
-            // >0 critical: feeds ln(target/divisor + 1); 0 would zero the log → divide-by-zero ISF.
             preferences.boostDynIsfNormalTarget = max(70, min(120, v))
-        }
-
-        if let v = try? container.decode(Decimal.self, forKey: .boostDynIsfBgCap) {
-            preferences.boostDynIsfBgCap = max(100, min(300, v))
-        }
-
-        if let v = try? container.decode(Decimal.self, forKey: .boostDynIsfVelocity) {
-            preferences.boostDynIsfVelocity = max(0, min(100, v))
-        }
-
-        if let v = try? container.decode(Decimal.self, forKey: .boostDynIsfAdjustmentFactor) {
-            preferences.boostDynIsfAdjustmentFactor = max(1, min(300, v))
         }
         if let v = try? container.decode(Decimal.self, forKey: .boostBolus) {
             preferences.boostBolus = max(0.1, min(10, v))
@@ -707,7 +680,7 @@ extension Preferences: Decodable {
         if let v = try? container.decode(Decimal.self, forKey: .boostActivitySteps15) { preferences.boostActivitySteps15 = v }
         if let v = try? container.decode(Decimal.self, forKey: .boostActivitySteps30) { preferences.boostActivitySteps30 = v }
         if let v = try? container.decode(Decimal.self, forKey: .boostActivitySteps60) { preferences.boostActivitySteps60 = v }
-        // >0 critical: profilePercent feeds globalScale = 100/profilePercent; 0 → divide-by-zero.
+        // >0 critical: the activity profile % divides the ISF (ISF × 100/profile %).
         if let v = try? container.decode(Decimal.self, forKey: .boostActivityPct) {
             preferences.boostActivityPct = max(30, min(150, v))
         }

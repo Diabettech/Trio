@@ -20,7 +20,7 @@ The Boost settings are under Settings › Features. They do not appear in the se
 | Advanced Boost Settings › Auto-config | Run auto-config now, described below. |
 | Advanced Boost Settings › Latest Boost cycle | What Boost decided on the last loop, in words. |
 | Advanced Boost Settings › Dosing (advanced) | Sensitivity, the dose caps, the switches (Fast-carb confirm, Phase-3 composed brake floor, Confirm sooner, Velocity-budget floor), the primer, the confirm tranche and the post-rescue tight-ramp trial. |
-| Advanced Boost Settings, other sections | Boost Dynamic ISF, Night Mode timing and gating, V6 Pre-Meal, and Exercise (steps, heart rate, post-exercise). |
+| Advanced Boost Settings, other sections | Night Mode timing and gating (with the high temp target that switches Boost off), V6 Pre-Meal, and Exercise (steps, heart rate, post-exercise). |
 
 Each setting shows its description under its title. The SMB basal minutes settings are Trio's own,
 under Settings › Algorithm › Super Micro Bolus (SMB). The first time Boost runs in Active mode it

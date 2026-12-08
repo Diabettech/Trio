@@ -143,8 +143,8 @@ enum BoostV1Determination {
         currentTemp: TempBasal,
         iobData: [IobResult],
         mealData: ComputedCarbs,
-        orefAutosensRatio: Decimal,
-        profileSens: Decimal,
+        trioSensitivity: Decimal,
+        basalRatio: Decimal,
         glucoseStatus: GlucoseStatus,
         glucose: [BloodGlucose],
         microBolusAllowed: Bool,
@@ -186,27 +186,15 @@ enum BoostV1Determination {
             maxBg = min(maxBg, pre)
         }
 
-        // Sensitivity, as OpenAPSBoostPlugin builds it: `profileSens` (the override-adjusted profile
-        // ISF, or Trio's sigmoid ISF when Trio's Dynamic ISF is set to sigmoid; BoostIsfSource), scaled
-        // by the activity profile %, with autosens folded in at target where it applies.
-        let autosens = BoostISF.AutosensContext.make(
-            orefRatio: orefAutosensRatio,
-            isTempTarget: profile.temptargetSet ?? false,
-            targetBg: profile.profileTarget(trioCustomOrefVariables: trioCustomOrefVariables) ?? 120,
-            profile: profile,
-            preferences: preferences
-        )
-        let tdd = trioCustomOrefVariables.tdd(profile: profile)
-        let isf = BoostISF.v1Inputs(
-            profileSens: profileSens,
-            currentGlucose: glucoseStatus.glucose,
-            tdd: tdd,
-            profilePercent: profilePercent,
-            autosens: autosens,
-            profile: profile,
-            preferences: preferences
-        )
-        let sensitivityRatio = dbl(BoostISF.sensitivityRatio(autosens: autosens, preferences: preferences))
+        // Sensitivity: Trio's ISF as stock oref presents it (`trioSensitivity`: override, autosens, Trio's
+        // dynamic ISF or a temp target already in it), scaled by the activity profile % as an AAPS
+        // percentage profile switch scales the profile. Boost's own dynamic ISF was removed on 8 December
+        // 2026, so the engine's ISF at target is this value and BG impact on ISF (velocity) is 0: its
+        // forecast ISF and `future_sens` then return it unchanged at every BG.
+        let profileSens = trioCustomOrefVariables.override(sensitivity: profile.sens ?? profile.sensitivityFor(time: currentTime))
+        let boostSens = profilePercent > 0 ? (dbl(trioSensitivity) * 100 / profilePercent * 10)
+            .rounded() / 10 : dbl(trioSensitivity)
+        let sensitivityRatio = dbl(basalRatio) // the ratio stock oref applies to basal
 
         let pumpBasal = dbl(profile.currentBasal ?? profile.basalFor(time: currentTime)) *
             dbl(trioCustomOrefVariables.overrideFactor())
@@ -272,14 +260,15 @@ enum BoostV1Determination {
             temptargetSet: profile.temptargetSet ?? false,
             autosensMax: dbl(profile.autosensMax),
             lgsThreshold: Int(dbl(profile.thresholdSetting)),
-            variableSens: isf.variableSens,
+            variableSens: boostSens,
             insulinDivisor: insulinDivisor,
-            tdd: isf.tdd,
-            dynISFBgCap: dbl(preferences.boostDynIsfBgCap),
-            dynISFBgCapped: isf.bgCapped,
-            sensNormalTarget: isf.sensNormalTarget,
+            tdd: 0, // as AAPS gives the engine (and its ML models) without TDD-based ISF
+            // With velocity 0 the BG cap and normal target do not change the ISF.
+            dynISFBgCap: 210,
+            dynISFBgCapped: dbl(glucoseStatus.glucose),
+            sensNormalTarget: boostSens,
             normalTarget: dbl(preferences.boostDynIsfNormalTarget),
-            dynISFvelocity: BoostISF.effectiveVelocity(preferences),
+            dynISFvelocity: 0,
             insulinPeak: insulinPeak,
             boostActive: gate.active,
             profileSwitch: Int(profilePercent.rounded()),
@@ -289,8 +278,7 @@ enum BoostV1Determination {
             boostScale: dbl(preferences.boostScale) * recoveryScale,
             boostPercentScale: dbl(preferences.boostPercentScale),
             enableBoostPercentScale: preferences.boostEnablePercentScale,
-            // Removed in AAPS 6.4.0 (a558eb1d0f); the engine port keeps the field.
-            enableCircadianISF: false,
+            enableCircadianISF: false, // removed in AAPS 6.4.0 (a558eb1d0f); the engine port keeps the field
             recentLowBG: recentLow60,
             dynIsfMode: true
         )
@@ -354,7 +342,7 @@ enum BoostV1Determination {
         ml.persistIfNeeded()
 
         var reason =
-            "Autosens ratio: \(fmt(sensitivityRatio)), ISF: \(profileSens.jsRounded())→\(fmt(rT.variableSens ?? isf.variableSens)), "
+            "Autosens ratio: \(fmt(sensitivityRatio)), ISF: \(profileSens.jsRounded())→\(fmt(rT.variableSens ?? boostSens)), "
         reason += rT.reason
         reason += " Boost V1 tier \(rT.boostTier)" + (gate.active ? "" : " (Boost inactive)") + ";"
         if leversOff { reason += " SMB off (user lever);" }
