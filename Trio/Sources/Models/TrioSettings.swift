@@ -15,7 +15,31 @@ enum BolusShortcutLimit: String, JSON, CaseIterable, Identifiable {
     }
 }
 
+/// Which smoother feeds oref when `smoothGlucose` is on. The other one runs in shadow and is logged.
+enum GlucoseSmoother: String, JSON, CaseIterable, Identifiable {
+    case exponential
+    case ukf
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .exponential: return String(localized: "Exponential")
+        case .ukf: return String(localized: "Adaptive (UKF)")
+        }
+    }
+}
+
 struct TrioSettings: JSON, Equatable, Encodable {
+    /// Maximum number of meal-time reminder preset buttons offered in the bolus calculator.
+    static let mealTimeReminderPresetLimit = 3
+
+    /// Drops non-positive and duplicate entries, sorts, and caps to `mealTimeReminderPresetLimit`.
+    static func normalizedMealTimeReminderPresets(_ presets: [Decimal]) -> [Decimal] {
+        let normalized = Array(Set(presets.filter { $0 > 0 })).sorted()
+        return Array(normalized.prefix(mealTimeReminderPresetLimit))
+    }
+
     var units: GlucoseUnits = .mgdL
     var dosingMode: DosingMode = .open
     var isUploadEnabled: Bool = false
@@ -39,6 +63,7 @@ struct TrioSettings: JSON, Equatable, Encodable {
     var delay: Decimal = 60
     var useAppleHealth: Bool = false
     var smoothGlucose: Bool = false
+    var glucoseSmoother: GlucoseSmoother = .exponential
     var eA1cDisplayUnit: EstimatedA1cDisplayUnit = .percent
     var high: Decimal = 180
     var low: Decimal = 70
@@ -57,6 +82,7 @@ struct TrioSettings: JSON, Equatable, Encodable {
     var maxProtein: Decimal = 250
     var confirmBolusFaster: Bool = false
     var showForecastWatch: Bool = false
+    var watchUsageMode: WatchUsageMode = .companion
     /// The watch’s own urgent low alarm sounds through Silent Mode.
     var useCriticalAlertsWatch: Bool = false
     var watchComplicationCornerValue: WatchComplicationValue = WatchComplicationDefaults.cornerValue
@@ -71,6 +97,8 @@ struct TrioSettings: JSON, Equatable, Encodable {
     var fattyMealFactor: Decimal = 0.7
     var sweetMeals: Bool = false
     var sweetMealFactor: Decimal = 1
+    var mealTimeReminderEnabled: Bool = false
+    var mealTimeReminderPresets: [Decimal] = [15, 30]
     var displayPresets: Bool = true
     var confirmBolus: Bool = false
     var enableQuickPickTreatments: Bool = false
@@ -233,6 +261,14 @@ extension TrioSettings: Decodable {
             settings.sweetMealFactor = sweetMealFactor
         }
 
+        if let mealTimeReminderEnabled = try? container.decode(Bool.self, forKey: .mealTimeReminderEnabled) {
+            settings.mealTimeReminderEnabled = mealTimeReminderEnabled
+        }
+
+        if let mealTimeReminderPresets = try? container.decode([Decimal].self, forKey: .mealTimeReminderPresets) {
+            settings.mealTimeReminderPresets = TrioSettings.normalizedMealTimeReminderPresets(mealTimeReminderPresets)
+        }
+
         if let overrideFactor = try? container.decode(Decimal.self, forKey: .overrideFactor) {
             settings.overrideFactor = overrideFactor
         }
@@ -255,6 +291,10 @@ extension TrioSettings: Decodable {
 
         if let smoothGlucose = try? container.decode(Bool.self, forKey: .smoothGlucose) {
             settings.smoothGlucose = smoothGlucose
+        }
+
+        if let glucoseSmoother = try? container.decode(GlucoseSmoother.self, forKey: .glucoseSmoother) {
+            settings.glucoseSmoother = glucoseSmoother
         }
 
         if let low = try? container.decode(Decimal.self, forKey: .low) {
@@ -327,6 +367,10 @@ extension TrioSettings: Decodable {
 
         if let showForecastWatch = try? container.decode(Bool.self, forKey: .showForecastWatch) {
             settings.showForecastWatch = showForecastWatch
+        }
+
+        if let watchUsageMode = try? container.decode(WatchUsageMode.self, forKey: .watchUsageMode) {
+            settings.watchUsageMode = watchUsageMode
         }
 
         if let useCriticalAlertsWatch = try? container.decode(Bool.self, forKey: .useCriticalAlertsWatch) {

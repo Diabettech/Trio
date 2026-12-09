@@ -419,104 +419,107 @@ final class BoostRecordStore {
     }
 }
 
-extension OpenAPS {
-    private static func dbl(_ d: Decimal) -> Double { (d as NSDecimalNumber).doubleValue }
+// The algorithm package does not compile OpenAPS.
+#if !TRIO_ALGORITHM_PACKAGE
+    extension OpenAPS {
+        private static func dbl(_ d: Decimal) -> Double { (d as NSDecimalNumber).doubleValue }
 
-    /// The cycle's record from what the seam decided. `v1Reason` is the reason before Boost's own tokens,
-    /// which become `debug`.
-    static func boostRecord(
-        det: Determination,
-        v1Units: Decimal?,
-        v1Reason: String,
-        result: BoostV5Adapter.Result,
-        mode: BoostMode,
-        glucoseStatus: GlucoseStatus,
-        glucose: [BloodGlucose],
-        profile: Profile,
-        preferences: Preferences,
-        trioCustomOrefVariables _: TrioCustomOrefVariables,
-        recentSmb60: Double,
-        clock: Date,
-        dose d: (doser: String, limit: BoostLimit, brake: String?, limitU: Double?, raises: [BoostRaise]),
-        gate g: (open: Bool, closedBy: BoostLimit?, lieIn: Bool),
-        heldU: Double,
-        releasedU: Double?,
-        announced: Bool
-    ) -> BoostRecord {
-        let decision = result.decision
-        let snap = BoostActivityStore.shared.snapshot.flatMap { clock.timeIntervalSince($0.updatedAt) <= 1800 ? $0 : nil }
-        let activityPct = mode == .active ? (snap?.profilePercent ?? 100) : 100
-        var raises = d.raises.map(\.rawValue)
-        if activityPct > 100 { raises.insert(BoostRaise.inactivity.rawValue, at: 0) }
-        // The dosing ISF is stated only in V1's reason ("Dosing sensitivity: 40.23 …").
-        let dosingIsf = v1Reason.range(of: #"Dosing sensitivity: (-?[0-9.]+)"#, options: .regularExpression)
-            .flatMap { Double(v1Reason[$0].split(separator: " ").last ?? "") }
-        return BoostRecord(
-            version: BoostVersion.synced,
-            mode: mode.rawValue,
-            dose: .init(
-                proposedSmbU: dbl(det.units ?? 0),
-                v1SmbU: mode == .active ? v1Units.map(dbl) : nil,
-                v6SmbU: decision.finalDose,
-                tempRateUh: det.rate.map(dbl),
-                tempMin: det.duration.map(dbl),
-                doser: d.doser,
-                limitedBy: d.limit.rawValue,
-                limitU: d.limitU,
-                brake: d.brake,
-                raisedBy: raises,
-                heldU: heldU > 0 ? heldU : nil,
-                releasedU: BoostRecord.deliveredRelease(releasedU, smbU: dbl(det.units ?? 0))
-            ),
-            meal: .init(
-                state: decision.mealHypothesis.rawValue,
-                score: decision.score,
-                ageCycles: decision.mealHypothesisAge,
-                announced: announced
-            ),
-            gate: .init(
-                open: mode == .active ? g.open : true,
-                closedBy: g.closedBy?.rawValue,
-                sleepState: BoostActivityStore.shared.sleep(now: clock).state.rawValue,
-                lieIn: g.lieIn,
-                postRescue: BoostV5Adapter.recentLowBg45Min(glucose, now: clock)
-                    < SafetyGateConstants.postRescueLowThresholdMgdl
-            ),
-            glucose: .init(
-                bg: det.bg.map(dbl) ?? dbl(glucoseStatus.glucose),
-                delta: dbl(glucoseStatus.delta),
-                eventual: det.eventualBG.map(Double.init),
-                iobU: det.iob.map(dbl),
-                cobG: det.cob.map(dbl)
-            ),
-            isf: .init(
-                profile: dbl(profile.sens ?? profile.sensitivityFor(time: clock)),
-                current: det.isf.map(dbl),
-                dosing: dosingIsf,
-                // Boost's TDD-based ISF was removed on 8 December 2026: Boost uses Trio's ISF. The fields stay
-                // because AAPS writes the same record.
-                useTdd: false,
-                tdd: nil,
-                velocityPct: 0,
-                autosens: det.sensitivityRatio.map(dbl),
-                activityPct: activityPct
-            ),
-            limits: .init(
-                maxIobU: dbl(profile.maxIob),
-                boostMaxIobU: det.boostV1?.v6MaxIob,
-                committedCapU: dbl(preferences.boostV5CommittedCapU),
-                confirmedCapU: dbl(preferences.boostV5ConfirmedCapU),
-                smb60mU: recentSmb60,
-                cumulativeCapU: dbl(preferences.boostCumulativeSmbCap60Min),
-                lgsThresholdMgdl: dbl(profile.thresholdSetting)
-            ),
-            ml: det.boostV1.map { .init(hypoRisk: $0.mlHypoRisk, mealLikely: $0.mlMealLikely) },
-            steps: snap.map { .init(available: $0.stepsAvailable, last60: $0.steps60min.map { Int($0) }) },
-            settingsHash: BoostRecord.settingsSnapshot(preferences).hash,
-            debug: String(det.reason.dropFirst(v1Reason.count)).trimmingCharacters(in: .whitespaces)
-        )
+        /// The cycle's record from what the seam decided. `v1Reason` is the reason before Boost's own tokens,
+        /// which become `debug`.
+        static func boostRecord(
+            det: Determination,
+            v1Units: Decimal?,
+            v1Reason: String,
+            result: BoostV5Adapter.Result,
+            mode: BoostMode,
+            glucoseStatus: GlucoseStatus,
+            glucose: [BloodGlucose],
+            profile: Profile,
+            preferences: Preferences,
+            trioCustomOrefVariables _: TrioCustomOrefVariables,
+            recentSmb60: Double,
+            clock: Date,
+            dose d: (doser: String, limit: BoostLimit, brake: String?, limitU: Double?, raises: [BoostRaise]),
+            gate g: (open: Bool, closedBy: BoostLimit?, lieIn: Bool),
+            heldU: Double,
+            releasedU: Double?,
+            announced: Bool
+        ) -> BoostRecord {
+            let decision = result.decision
+            let snap = BoostActivityStore.shared.snapshot.flatMap { clock.timeIntervalSince($0.updatedAt) <= 1800 ? $0 : nil }
+            let activityPct = mode == .active ? (snap?.profilePercent ?? 100) : 100
+            var raises = d.raises.map(\.rawValue)
+            if activityPct > 100 { raises.insert(BoostRaise.inactivity.rawValue, at: 0) }
+            // The dosing ISF is stated only in V1's reason ("Dosing sensitivity: 40.23 …").
+            let dosingIsf = v1Reason.range(of: #"Dosing sensitivity: (-?[0-9.]+)"#, options: .regularExpression)
+                .flatMap { Double(v1Reason[$0].split(separator: " ").last ?? "") }
+            return BoostRecord(
+                version: BoostVersion.synced,
+                mode: mode.rawValue,
+                dose: .init(
+                    proposedSmbU: dbl(det.units ?? 0),
+                    v1SmbU: mode == .active ? v1Units.map(dbl) : nil,
+                    v6SmbU: decision.finalDose,
+                    tempRateUh: det.rate.map(dbl),
+                    tempMin: det.duration.map(dbl),
+                    doser: d.doser,
+                    limitedBy: d.limit.rawValue,
+                    limitU: d.limitU,
+                    brake: d.brake,
+                    raisedBy: raises,
+                    heldU: heldU > 0 ? heldU : nil,
+                    releasedU: BoostRecord.deliveredRelease(releasedU, smbU: dbl(det.units ?? 0))
+                ),
+                meal: .init(
+                    state: decision.mealHypothesis.rawValue,
+                    score: decision.score,
+                    ageCycles: decision.mealHypothesisAge,
+                    announced: announced
+                ),
+                gate: .init(
+                    open: mode == .active ? g.open : true,
+                    closedBy: g.closedBy?.rawValue,
+                    sleepState: BoostActivityStore.shared.sleep(now: clock).state.rawValue,
+                    lieIn: g.lieIn,
+                    postRescue: BoostV5Adapter.recentLowBg45Min(glucose, now: clock)
+                        < SafetyGateConstants.postRescueLowThresholdMgdl
+                ),
+                glucose: .init(
+                    bg: det.bg.map(dbl) ?? dbl(glucoseStatus.glucose),
+                    delta: dbl(glucoseStatus.delta),
+                    eventual: det.eventualBG.map(Double.init),
+                    iobU: det.iob.map(dbl),
+                    cobG: det.cob.map(dbl)
+                ),
+                isf: .init(
+                    profile: dbl(profile.sens ?? profile.sensitivityFor(time: clock)),
+                    current: det.isf.map(dbl),
+                    dosing: dosingIsf,
+                    // Boost's TDD-based ISF was removed on 8 December 2026: Boost uses Trio's ISF. The fields stay
+                    // because AAPS writes the same record.
+                    useTdd: false,
+                    tdd: nil,
+                    velocityPct: 0,
+                    autosens: det.sensitivityRatio.map(dbl),
+                    activityPct: activityPct
+                ),
+                limits: .init(
+                    maxIobU: dbl(profile.maxIob),
+                    boostMaxIobU: det.boostV1?.v6MaxIob,
+                    committedCapU: dbl(preferences.boostV5CommittedCapU),
+                    confirmedCapU: dbl(preferences.boostV5ConfirmedCapU),
+                    smb60mU: recentSmb60,
+                    cumulativeCapU: dbl(preferences.boostCumulativeSmbCap60Min),
+                    lgsThresholdMgdl: dbl(profile.thresholdSetting)
+                ),
+                ml: det.boostV1.map { .init(hypoRisk: $0.mlHypoRisk, mealLikely: $0.mlMealLikely) },
+                steps: snap.map { .init(available: $0.stepsAvailable, last60: $0.steps60min.map { Int($0) }) },
+                settingsHash: BoostRecord.settingsSnapshot(preferences).hash,
+                debug: String(det.reason.dropFirst(v1Reason.count)).trimmingCharacters(in: .whitespaces)
+            )
+        }
     }
-}
+#endif
 
 extension BoostRecord {
     private static let sentHashKey = "boost.ns.settingsHash"

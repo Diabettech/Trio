@@ -1,28 +1,24 @@
 # Trio — project instructions for Codex
 
-## ⭐ Adaptive Smoothing (UKF) MUST maintain functional parity with AndroidAPS
+## Glucose smoothing: two smoothers, the UKF input follows Trio's own gap rule
 
-Trio's **Adaptive Smoothing** glucose smoother (the `GlucoseSmoothing` package; `UnscentedKalmanFilter`
-in `GlucoseSmoothingCore`) is a port of AndroidAPS's `UnscentedKalmanFilterPlugin`. **It must stay
-functionally identical to the AAPS build — in production behaviour, not just per call.**
+Since 8 December 2026 (PR #1302 review) Smooth Glucose Value has a Smoother picker: Exponential
+(default, upstream's double-exponential arithmetic in `ExponentialSmoother.swift`) or Adaptive (UKF).
+The selected one writes `smoothedGlucose`, which oref doses from; the other runs and is logged.
 
-Functional parity has **three layers, all of which must hold**:
+The UKF core (`smooth()`, learned noise, persistence) is still the AAPS port and still matches the
+Kotlin golden vectors and the Python `V4UKF` per call. Its input no longer matches AAPS, by the
+user's decision of 8 December 2026: the UKF is fed only the readings after the newest gap of 12 min or
+more (rounded, as the exponential smoother counts it), with readings 2 min or less apart averaged
+(`GlucoseBucketing.recentWindow`). Gaps are never filled, and with fewer than 4 rows after a gap the
+raw value floored at 39 is stored, as the exponential smoother does. The earlier three-way
+Swift/Kotlin/Python full-history replay therefore no longer describes production input, and the AAPS
+input-parity rule below (34 h, 5-min buckets) is retired.
 
-1. **Per-call algorithm** — `smooth()` is bit-exact to the AAPS Kotlin plugin and the Python `V4UKF`
-   reference for the same input. Guarded by the golden vectors + `UkfPythonParityTests`.
-2. **State persistence** — the filter carries learned state (`learnedR`, innovation windows) *across
-   cycles*. AAPS's plugin is a singleton; Trio **must reuse one persistent instance** and never
-   construct a fresh `UnscentedKalmanFilter()` per cycle (a fresh instance takes the clean-start reset
-   path every time — see mistake #3).
-3. **Input window** — Trio feeds the smoother the same period AAPS does: **34 h** (24 h + 10 h max DIA,
-   per AAPS `LoadBgDataWorker`), newest-first.
-
-**Before changing anything in the smoothing path, prove parity is preserved.** The definitive check is
-a **full-history rolling-window replay**: bounded window each cycle, reused instance, take the newest
-point per cycle, run the *same* real trace through all three implementations (Trio Swift, real AAPS
-Kotlin, Python V4UKF), and assert bit-exact equivalence at **every data point**. Per-call tests alone
-are NOT sufficient — they miss production divergences (mistake #3). Harnesses + method: the private
-repo **`tim2000s/trio-ukf-backtest`**.
+What still binds: one persistent `sharedSmoother` (never a fresh instance per cycle, mistake #3), and
+newest-first input (mistake #1). A change to the UKF input or to the write-back is checked by a
+rolling per-cycle replay of real history through the Swift code, comparing the newest value with raw
+and with the exponential smoother, before it is put on a dosing phone.
 
 ### Key files
 - `GlucoseSmoothing/Sources/GlucoseSmoothingCore/UnscentedKalmanFilter.swift` — the core. Documented
@@ -38,7 +34,7 @@ repo **`tim2000s/trio-ukf-backtest`**.
 ## Work done (chronological)
 - Ported AAPS UKF → `GlucoseSmoothingCore` (pure Swift package), behind the "Smooth Glucose Value"
   toggle (OFF by default). Rebranded user-facing name from "Kalman/UKF" → **Adaptive Smoothing**.
-- Made Adaptive the **sole** smoother — removed the double-exponential smoother and the picker.
+- Made Adaptive the **sole** smoother — removed the double-exponential smoother and the picker (reversed 8 December 2026: both are back, exponential the default).
 - Per-call validation: 9 golden vectors + bit-exact Python parity (`UkfPythonParityTests`); then a
   665k-point three-way (Swift/Kotlin/Python, fresh instances) — all bit-exact.
 - Found + fixed the production-behaviour bugs below.
@@ -83,7 +79,7 @@ repo **`tim2000s/trio-ukf-backtest`**.
 ## Parity status
 - **Per-call algorithm** — ✅ bit-exact (golden vectors + Python parity + full 332k three-way).
 - **Cross-cycle persistence** — ✅ reuse a single instance (`sharedSmoother`).
-- **34 h window** — ✅ `predicateForThirtyFourHoursAgo`, limit 500.
+- **34 h window** — the fetch is still 34 h / limit 500, but the UKF uses only the readings after the newest gap of 12 min or more (8 December 2026).
 - **Across-restart persistence** — ✅ core `PersistedState`/`restore(_:)` (unit-tested) +
   `FetchGlucoseManager` UserDefaults save/load. **Build-verified (full sim build) + soak-verified**:
   emulator soak on live Nightscout showed `learnedR` saved (25→20.48), and after a terminate/relaunch
@@ -91,10 +87,7 @@ repo **`tim2000s/trio-ukf-backtest`**.
 - **Sensor-change reset** — ✅ core `sensorChangedSinceLastCall` hook wired via
   `notifySensorChange()`, fired from `PluginSource` `.sensorStart`. Build-verified; the reset path
   compiles + runs, though no sensor change occurred during the soak to exercise it end-to-end.
-- **Bucketing** — ⛔ intentionally NOT matched (user decision 2026-07-13). AAPS 5-min-buckets its 34 h
-  window; Trio smooths **raw**. Identical output to AAPS on identical input; differs only for
-  dense/misaligned CGMs (and a very dense CGM caps at the 500-row limit). Documented, deliberate
-  divergence — do not "fix" without a decision.
+- **Bucketing** — retired 8 December 2026. Neither AAPS bucketing nor raw 34 h smoothing is used; see the section at the top.
 
 ## Build/validation environment notes
 - The LoopKit family is now provided via **git submodules** (not `Carthage/Build`). After merging dev,

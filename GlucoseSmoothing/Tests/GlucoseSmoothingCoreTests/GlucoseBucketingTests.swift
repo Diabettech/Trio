@@ -1,10 +1,7 @@
 @testable import GlucoseSmoothingCore
 import XCTest
 
-/// AAPS-faithful 5-minute bucketing (`GlucoseBucketing`) applied to the smoother's input in the
-/// production path, plus the write-back projection back onto per-reading timestamps. Regression cover
-/// for the sub-2-minute-spacing "V-spike" glitch: a CGM reading `< 2 min` after the previous one used
-/// to start a new segment that re-initialised the filter from the raw value, spiking the line.
+/// The UKF's input preparation: the 12-minute gap cut, the 2-minute merge and the write-back.
 final class GlucoseBucketingTests: XCTestCase {
     private let anchor: Int64 = 1_700_000_000_000
 
@@ -26,44 +23,57 @@ final class GlucoseBucketingTests: XCTestCase {
         ]
     }
 
-    // Regular 5-min data must keep its values (only timestamps normalize) → per-call parity preserved.
-    func testRegular5minDataPreservesValues() {
+    func testRegular5minDataPassesThroughUnchanged() {
         let s = series((0 ..< 20).map { ($0 * 5, 100.0 + Double($0)) })
-        XCTAssertTrue(GlucoseBucketing.isAbout5minData(s), "exact 5-min data must be detected as 5-min")
-        let bucketed = GlucoseBucketing.bucketed(s)
-        XCTAssertEqual(bucketed.count, s.count, "regular data keeps its point count")
-        for (a, b) in zip(bucketed, s) {
-            XCTAssertEqual(a.value, b.value, accuracy: 1E-9, "regular 5-min values pass through unchanged")
-        }
+        XCTAssertEqual(GlucoseBucketing.recentWindow(s), s)
     }
 
-    // The tester trace has sub-2-min pairs → NOT 5-min data → recalculated resampling.
-    func testTesterTraceDetectedAsIrregular() {
-        XCTAssertFalse(GlucoseBucketing.isAbout5minData(series(testerTrace())), "sub-2-min spacing → not 5-min")
+    func testWindowStopsAtTheNewestGapOf12MinutesOrMore() {
+        // 11 min 31 s rounds to 12 and cuts, as the exponential smoother counts it; 11 min does not.
+        let anchorSeries = series([(0, 100), (5, 101), (10, 102)])
+        var cut = anchorSeries
+        cut.insert(InMemoryGlucoseValue(timestamp: anchor + 10 * 60000 + 691_000, value: 150), at: 0)
+        XCTAssertEqual(GlucoseBucketing.recentWindow(cut).map(\.value), [150])
+        let kept = series([(0, 100), (5, 101), (10, 102), (21, 150)])
+        XCTAssertEqual(GlucoseBucketing.recentWindow(kept).count, 4)
     }
 
-    // Core regression: the 10:12 (offset 612) reading no longer produces a downward spike after bucketing.
+    func testReadingsTwoMinutesApartOrLessAreAveraged() {
+        let s = series([(0, 100), (5, 110), (6, 120), (7, 130), (12, 140)])
+        let w = GlucoseBucketing.recentWindow(s)
+        XCTAssertEqual(w.map(\.value), [140, 120, 100], "the 5, 6 and 7 min readings merge to their mean")
+        XCTAssertEqual(w[1].timestamp, anchor + 7 * 60000, "a merged point keeps its newest timestamp")
+    }
+
+    func testGapIsMeasuredFromTheOldestReadingOfAMergedPoint() {
+        // 0 and -1.5 min merge; -12 is 10.5 min before the older of the pair, which rounds to 11.
+        let s = [
+            InMemoryGlucoseValue(timestamp: anchor, value: 100),
+            InMemoryGlucoseValue(timestamp: anchor - 90000, value: 102),
+            InMemoryGlucoseValue(timestamp: anchor - 12 * 60000, value: 104)
+        ]
+        XCTAssertEqual(GlucoseBucketing.recentWindow(s).count, 2)
+    }
+
+    func testErrorReadingsAreNotMerged() {
+        let s = series([(0, 100), (5, 38), (6, 101)])
+        XCTAssertEqual(GlucoseBucketing.recentWindow(s).map(\.value), [101, 38, 100])
+    }
+
+    // The 10:12 reading arrived a minute after 10:11; it used to split a segment and spike to raw.
     func testSubMinuteSpacingSpikeRemoved() {
         let raw = series(testerTrace())
-
-        // BEFORE (raw smoothing): the isolated 10:12 reading re-inits a segment → stored ~raw (spike).
-        let before = UnscentedKalmanFilter().smooth(raw)
         let ts612 = anchor + Int64(612) * 60000
         let ts611 = anchor + Int64(611) * 60000
-        let beforeAt612 = before.first { $0.timestamp == ts612 }?.smoothed
-        XCTAssertNotNil(beforeAt612)
-        XCTAssertLessThan(beforeAt612!, 68, "pre-fix: 10:12 spikes down to ~raw (65→64)")
 
-        // AFTER (production path): bucket → smooth → interpolate back onto each row's timestamp.
-        let grid = UnscentedKalmanFilter().smooth(GlucoseBucketing.bucketed(raw))
-        let after612 = GlucoseBucketing.interpolatedSmoothed(at: ts612, grid: grid)
-        let after611 = GlucoseBucketing.interpolatedSmoothed(at: ts611, grid: grid)
-        XCTAssertNotNil(after612)
-        XCTAssertNotNil(after611)
-        // No downward spike: the stored value tracks the ~76 trend, not the isolated raw 65.
-        XCTAssertGreaterThan(after612!, 72, "post-fix: 10:12 follows the smoothed trend, no spike")
-        // No near-vertical step between adjacent stored rows across the former break.
-        XCTAssertLessThan(abs(after612! - after611!), 4, "post-fix: no vertical jump at 10:11→10:12")
+        let before = UnscentedKalmanFilter().smooth(raw).first { $0.timestamp == ts612 }?.smoothed
+        XCTAssertLessThan(before!, 68, "fed unmerged, 10:12 spikes down to about raw")
+
+        let smoothed = UnscentedKalmanFilter().smooth(GlucoseBucketing.recentWindow(raw))
+        let after612 = GlucoseBucketing.interpolatedSmoothed(at: ts612, grid: smoothed)!
+        let after611 = GlucoseBucketing.interpolatedSmoothed(at: ts611, grid: smoothed)!
+        XCTAssertGreaterThan(after612, 70, "merged, 10:12 follows the smoothed trend")
+        XCTAssertLessThan(abs(after612 - after611), 4, "no vertical jump at 10:11 to 10:12")
     }
 
     // Interpolation clamps to the grid endpoints outside the grid's time span.

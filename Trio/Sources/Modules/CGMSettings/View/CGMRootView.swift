@@ -120,12 +120,12 @@ extension CGMSettings {
                     units: state.units,
                     type: .boolean,
                     label: String(localized: "Smooth Glucose Value"),
-                    miniHint: String(localized: "Smooth CGM readings using Adaptive Smoothing."),
+                    miniHint: String(localized: "Smooth CGM readings before Trio doses from them."),
                     verboseHint: VStack(alignment: .leading, spacing: 10) {
                         Text("Default: OFF").bold()
 
                         Text(
-                            "This feature applies Adaptive Smoothing to your CGM readings to reduce noise and make them easier to read. It estimates both your glucose level and how fast it's changing, learns how noisy your sensor is and adjusts automatically, follows genuine fast moves while rejecting one-off spikes, and guards against suspected sensor-compression lows."
+                            "This feature smooths your CGM readings to reduce noise and make them easier to read. It is based on a method used in AndroidAPS (AAPS). It uses two approaches: one that reacts quickly to recent changes, and one that looks at longer trends. These are combined to give a balanced result."
                         )
 
                         Text(
@@ -145,7 +145,7 @@ extension CGMSettings {
                         }
 
                         Text(
-                            "It handles gaps in data by splitting the series into segments and ignores sensor error values. Only CGM readings are smoothed—manual entries are not changed."
+                            "It can handle small gaps in data and ignores sensor error values. It needs 4 readings in a row, each arriving within 12 minutes of the one before it, to work properly. Only CGM readings are smoothed—manual entries are not changed."
                         )
 
                         Text(
@@ -153,6 +153,18 @@ extension CGMSettings {
                         )
                     }
                 )
+
+                if state.smoothGlucose {
+                    Section(
+                        footer: Text(
+                            "Exponential is the established smoother. Adaptive (UKF) is a Kalman filter that learns your sensor's noise; it is under evaluation. Whichever is not selected still runs and is written to the CGM log, so the two can be compared."
+                        )
+                    ) {
+                        Picker(String(localized: "Smoother"), selection: $state.glucoseSmoother) {
+                            ForEach(GlucoseSmoother.allCases) { Text($0.displayName).tag($0) }
+                        }
+                    }.listRowBackground(Color.chart)
+                }
             }
             .scrollContentBackground(.hidden).background(appState.trioBackgroundColor(for: colorScheme))
             .onAppear(perform: configureView)

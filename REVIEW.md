@@ -101,11 +101,16 @@ checklist in the global instructions and items 23 to 27 below.
     blocks the edit. The copy under `.codex/hooks/ukf/` is tracked; the one under `.claude/hooks/ukf/`
     is git-excluded, so a Claude session in a fresh clone does not have it. `UkfPersistenceTests`
     covers the core's carried state.
-15. Input to the smoother is newest-first, bucketed to five minutes and covers 34 h (limit 500).
-    Guard: `UkfOrderingRegressionTest` for the order.
-16. A change in the smoothing path is proven by the full-history rolling-window replay across
-    Swift, Kotlin and Python in the private `trio-ukf-backtest` repository before parity is
-    claimed. Per-call golden vectors and `UkfPythonParityTests` are necessary and not sufficient.
+15. Input to the UKF is newest-first and limited to the readings after the newest gap of 12 min or
+    more, with readings 2 min or less apart averaged (`GlucoseBucketing.recentWindow`); gaps are never
+    filled, and fewer than 4 rows after a gap stores raw floored at 39. Guards: `UkfOrderingRegressionTest`
+    for the order, `GlucoseBucketingTests` for the window, `ExponentialSmootherTests` for the default
+    smoother's arithmetic against upstream.
+16. A change in the smoothing input or write-back is checked by a rolling per-cycle replay of real
+    history through the Swift code, comparing the newest value with raw and with the exponential
+    smoother, before it goes on a dosing phone. Per-call golden vectors and `UkfPythonParityTests`
+    cover the core only. (The three-way AAPS parity replay applied while the input matched AAPS; it
+    was retired on 8 December 2026.)
 
 ## Builds and merges
 

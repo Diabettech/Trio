@@ -9,14 +9,14 @@ import Testing
 /// `fetchGlucose` returns readings **oldest-first** (it fetches date-descending for the limit, then
 /// reverses). `UnscentedKalmanFilter.smooth` requires **newest-first** — fed oldest-first its
 /// segmentation sees negative time-diffs, forms no segment, and copies raw, so the filter goes inert.
-/// `applyAdaptiveSmoothingAndStore` must therefore reverse before feeding the UKF core.
+/// `applySmoothingAndStore` must therefore reverse before feeding the UKF core.
 ///
 /// This test feeds the production method the production order (oldest-first) and asserts (a) the UKF
 /// actually smooths (departs from raw) and (b) the stored values match an independent newest-first
 /// UKF run. If the reversal is ever removed, both assertions fail.
 @Suite("UKF ordering regression", .serialized) struct UkfOrderingRegressionTest {
     @Test(
-        "applyAdaptiveSmoothingAndStore feeds the UKF core newest-first (guards the oldest-first order bug)"
+        "applySmoothingAndStore feeds the UKF core newest-first (guards the oldest-first order bug)"
     ) func adaptiveSmoothingReceivesNewestFirst(
     ) async throws {
         let stack = try await CoreDataStack.createForTests()
@@ -46,7 +46,7 @@ import Testing
                 // persistent smoother first so this single call is a clean start, matching the fresh
                 // oracle below.
                 BaseFetchGlucoseManager.resetSharedSmoother()
-                BaseFetchGlucoseManager.applyAdaptiveSmoothingAndStore(glucoseReadings: readings)
+                BaseFetchGlucoseManager.applySmoothingAndStore(glucoseReadings: readings, selected: .ukf)
                 let stored = readings.map { $0.smoothedGlucose?.doubleValue ?? -1 } // oldest-first
 
                 // Independent oracle: feed the UKF newest-first directly, then map back to oldest-first
