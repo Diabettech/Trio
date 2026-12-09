@@ -1,7 +1,8 @@
 """Expected values for ExponentialSmootherTests, transcribed from upstream nightscout/Trio dev
 FetchGlucoseManager.applyExponentialSmoothingAndStore (minimumWindowSize 4, gap 12 min, weights
 0.4/0.5/0.4/1.0, round half away from zero, floor 39). Run: python3 exponential_reference.py"""
-from decimal import Decimal as D, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP
+from decimal import Decimal as D
 
 
 def smooth(values, minutes):
