@@ -120,12 +120,12 @@ extension CGMSettings {
                     units: state.units,
                     type: .boolean,
                     label: String(localized: "Smooth Glucose Value"),
-                    miniHint: String(localized: "Smooth CGM readings before Trio doses from them."),
+                    miniHint: String(localized: "Smooth CGM readings using Adaptive Smoothing."),
                     verboseHint: VStack(alignment: .leading, spacing: 10) {
                         Text("Default: OFF").bold()
 
                         Text(
-                            "This feature smooths your CGM readings to reduce noise and make them easier to read. It is based on a method used in AndroidAPS (AAPS). It uses two approaches: one that reacts quickly to recent changes, and one that looks at longer trends. These are combined to give a balanced result."
+                            "This feature applies Adaptive Smoothing, a Kalman filter ported from AndroidAPS (AAPS), to your CGM readings to reduce noise. It estimates both your glucose level and how fast it is changing, and it learns how noisy your sensor is and adjusts to it, so it follows genuine fast moves while rejecting one-off spikes."
                         )
 
                         Text(
@@ -153,18 +153,6 @@ extension CGMSettings {
                         )
                     }
                 )
-
-                if state.smoothGlucose {
-                    Section(
-                        footer: Text(
-                            "Exponential is the established smoother. Adaptive (UKF) is a Kalman filter that learns your sensor's noise; it is under evaluation. Whichever is not selected still runs and is written to the CGM log, so the two can be compared."
-                        )
-                    ) {
-                        Picker(String(localized: "Smoother"), selection: $state.glucoseSmoother) {
-                            ForEach(GlucoseSmoother.allCases) { Text($0.displayName).tag($0) }
-                        }
-                    }.listRowBackground(Color.chart)
-                }
             }
             .scrollContentBackground(.hidden).background(appState.trioBackgroundColor(for: colorScheme))
             .onAppear(perform: configureView)

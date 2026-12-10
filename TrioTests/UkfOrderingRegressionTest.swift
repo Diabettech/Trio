@@ -38,7 +38,7 @@ import Testing
                 // persistent smoother first so this single call is a clean start, matching the fresh
                 // oracle below.
                 BaseFetchGlucoseManager.resetSharedSmoother()
-                BaseFetchGlucoseManager.applySmoothingAndStore(glucoseReadings: readings, selected: .ukf)
+                BaseFetchGlucoseManager.applySmoothingAndStore(glucoseReadings: readings)
                 let stored = readings.map { $0.smoothedGlucose?.doubleValue ?? -1 } // oldest-first
 
                 // Independent oracle: feed the UKF newest-first directly, then map back to oldest-first

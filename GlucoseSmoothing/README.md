@@ -1,16 +1,18 @@
 # Glucose smoothing (`GlucoseSmoothingCore`)
 
-Two CGM smoothers for Trio, selected under Settings › CGM when Smooth Glucose Value is on:
+CGM smoothing for Trio, used when Smooth Glucose Value is on under Settings › CGM.
 
-- Exponential (default): Trio's double-exponential smoother, ported from AndroidAPS
-  `ExponentialSmoothingPlugin`. Moved here from `FetchGlucoseManager` unchanged in arithmetic.
 - Adaptive (UKF): an unscented Kalman filter over glucose and its rate of change, with measurement
   noise learned from the sensor's own residuals, Huber-style down-weighting of outliers, process-noise
   inflation when a 2-of-3 gate sees a real trend, and a Rauch–Tung–Striebel backward pass that
-  revises past points (the newest point, which dosing uses, is causal).
+  revises past points (the newest point, which dosing uses, is causal). It writes `smoothedGlucose`,
+  which oref doses from, and replaces the exponential smoother in that role.
+- Exponential: Trio's previous double-exponential smoother, ported from AndroidAPS
+  `ExponentialSmoothingPlugin` and moved here from `FetchGlucoseManager` unchanged in arithmetic.
+  It still runs every cycle so its value can be logged beside the UKF's, and the step/ramp tests
+  compare the two.
 
-Both run every cycle. The selected one writes `smoothedGlucose`, which oref doses from; both values,
-the UKF's learned noise and any learning reset are logged at debug under the CGM category.
+Both values, the UKF's learned noise and any learning reset are logged at debug under the CGM category.
 
 ## Gaps and close readings
 

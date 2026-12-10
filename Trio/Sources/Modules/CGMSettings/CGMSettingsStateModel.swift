@@ -50,7 +50,6 @@ extension CGMSettings {
         @Published var shouldDisplayCGMSetupSheet: Bool = false
         @Published var cgmCurrent = cgmDefaultModel
         @Published var smoothGlucose = false
-        @Published var glucoseSmoother: GlucoseSmoother = .exponential
         @Published var xDrip4iOSCGMState: XDrip4iOSCGMState?
         @Published var listOfCGM: [CGMModel] = []
         @Published var url: URL?
@@ -100,7 +99,6 @@ extension CGMSettings {
                 .sink { [weak self] information in self?.xDrip4iOSCGMState = information }
 
             subscribeSetting(\.smoothGlucose, on: $smoothGlucose, initial: { smoothGlucose = $0 })
-            subscribeSetting(\.glucoseSmoother, on: $glucoseSmoother, initial: { glucoseSmoother = $0 })
         }
 
         // this function will get called for all CGM types (plugin and non plugin)

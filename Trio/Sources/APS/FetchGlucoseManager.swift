@@ -81,7 +81,6 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
     }
 
     var shouldSmoothGlucose: Bool = false
-    var smootherInUse: GlucoseSmoother = .exponential
 
     init(resolver: Resolver) {
         injectServices(resolver)
@@ -94,7 +93,6 @@ final class BaseFetchGlucoseManager: FetchGlucoseManager, Injectable {
             cgmGlucosePluginId: settingsManager.settings.cgmPluginIdentifier
         )
         shouldSmoothGlucose = settingsManager.settings.smoothGlucose
-        smootherInUse = settingsManager.settings.glucoseSmoother
         subscribe()
     }
 
@@ -440,10 +438,8 @@ extension BaseFetchGlucoseManager: SettingsObserver {
         let smoothingWasEnabled = shouldSmoothGlucose
         let smoothingIsEnabled = settingsManager.settings.smoothGlucose
         shouldSmoothGlucose = smoothingIsEnabled
-        let smootherChanged = smootherInUse != settingsManager.settings.glucoseSmoother
-        smootherInUse = settingsManager.settings.glucoseSmoother
 
-        guard smoothingIsEnabled, !smoothingWasEnabled || smootherChanged else { return }
+        guard smoothingIsEnabled, !smoothingWasEnabled else { return }
 
         processQueue.async { [weak self] in
             guard let self else { return }
@@ -489,11 +485,10 @@ extension BaseFetchGlucoseManager {
         return Array(glucoseArray.map(\.objectID).reversed())
     }
 
-    /// Runs both smoothers over the stored CGM readings, writes the selected one to `smoothedGlucose`
-    /// and logs both. UI and alerts keep using `glucose`.
+    /// Writes the UKF's values to `smoothedGlucose` and logs them beside the exponential smoother's for
+    /// comparison. UI and alerts keep using `glucose`.
     func applyGlucoseSmoothing(context: NSManagedObjectContext) async {
         let startTime = Date()
-        let selected = settingsManager.settings.glucoseSmoother
         do {
             let objectIDs = try await fetchGlucose(context: context)
 
@@ -502,7 +497,7 @@ extension BaseFetchGlucoseManager {
                     context.object(with: $0) as? GlucoseStored
                 }
                 guard !glucoseReadings.isEmpty else { return }
-                Self.applySmoothingAndStore(glucoseReadings: glucoseReadings, selected: selected)
+                Self.applySmoothingAndStore(glucoseReadings: glucoseReadings)
                 try context.save()
             }
 
@@ -547,12 +542,11 @@ extension BaseFetchGlucoseManager {
     }
 
     /// `data` is oldest-first. Runs on the context queue; static to avoid capturing self.
-    static func applySmoothingAndStore(glucoseReadings data: [GlucoseStored], selected: GlucoseSmoother) {
+    static func applySmoothingAndStore(glucoseReadings data: [GlucoseStored]) {
         let exponential = ExponentialSmoother.smooth(values: data.map { Int($0.glucose) }, dates: data.map(\.date))
         let ukf = ukfSmoothed(data)
-        let chosen = selected == .ukf ? ukf.values : exponential
 
-        for (stored, value) in zip(data, chosen) {
+        for (stored, value) in zip(data, ukf.values) {
             // A 38 holds no smoothed value, clearing one an earlier build wrote, so oref reads the raw error value
             if stored.glucose == 38 {
                 stored.smoothedGlucose = nil
@@ -569,7 +563,7 @@ extension BaseFetchGlucoseManager {
         }
         debug(
             .cgm,
-            "Smoothing (\(selected.rawValue) feeds oref): raw=\(data.last.map { Int($0.glucose) } ?? 0) " +
+            "Smoothing (ukf feeds oref): raw=\(data.last.map { Int($0.glucose) } ?? 0) " +
                 "exponential=\(describe(exponential)) ukf=\(describe(ukf.values)) " +
                 "ukfWindow=\(ukf.windowCount) learnedR=\(String(format: "%.1f", ukf.learnedR))" +
                 (ukf.didReset ? " ukfLearningReset" : "")
