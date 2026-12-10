@@ -1131,7 +1131,9 @@ final class OpenAPS {
                     det.reason += " V6 override skipped (V1 low suspend);"
                 } else if !boostActive {
                     recLimit = recClosedBy ?? .nightWindow
-                    det.reason += sleepInActive
+                    det.reason += recClosedBy == .highTt
+                        ? " V6 override skipped (Boost inactive: high temp target) — base SMB stands;"
+                        : sleepInActive
                         ? " V6 override skipped (Boost inactive: morning lie-in) — base SMB stands;"
                         : " V6 override skipped (Boost inactive: night/sleep period) — base SMB stands;"
                 } else {

@@ -26,9 +26,9 @@ the algorithm reads when smoothing is on), `GlucoseSmoothing/**`, `trio-oref/**`
 raise), `Trio/Sources/Models/Preferences.swift` where a default or decode clamp of a dosing key
 changes, `DeviceDataManager.swift` (it syncs Max Bolus to the drivers), the pump and CGM
 submodules (`OmnipodKit`, `MinimedKit`, `DanaKit`, `MedtrumKit`, `RileyLinkKit`, `AccuChekKit`,
-`RoundWhiteDiscKit`, `CGMBLEKit`, `G7SensorKit`, `LibreTransmitter`, `LibreLoop`, `EversenseKit`,
-`dexcom-share-client-swift`, `LoopKit`, `LoopAlgorithm`) including a change of pinned commit, and
-any `Trio.xcodeproj/project.pbxproj` change that adds or drops a source in those paths. Before
+`RoundWhiteDiscKit`, `G6SensorKit`, `G7SensorKit`, `TandemKit`, `SyaiKit`, `LibreTransmitter`,
+`LibreLoop`, `EversenseKit`, `dexcom-share-client-swift`, `LoopKit`, `LoopAlgorithm`) including a
+change of pinned commit, and any `Trio.xcodeproj/project.pbxproj` change that adds or drops a source in those paths. Before
 commit: `cd BoostPort/BoostV5Core && swift test`, `swift test --package-path GlucoseSmoothing` for
 the smoothing path, `swift test --package-path AlgorithmPackage`, a full simulator build of the
 `Trio` scheme, the checklist, a replay against real history when behaviour changes (items 23 to 25)
@@ -237,6 +237,6 @@ defect back into the core and records which block fails.
 | C16: one AWAKE cycle after a boundary exit reopened the inactivity raise and the gate | `BoostGateTests` boundary-exit tests; matrix blocks b and c, against an expected hold computed in the test from a written-out 15 minutes, not from `sleepSignals` or `boundaryExitHoldMin` |
 | C17: without an HR feed sleep started 90 min before night start and the hold kept it through the evening meal | `SleepNoHrFeedTests`; matrix block f (testMatrixF_WithoutAnHrFeedSleepNeverStartsBeforeNightStart). `hrFeedPresent` is now a required argument of `SleepDetectorInputs`, so a new caller cannot take the defective default; `stepsAvailable` (the lie-in hold on unread steps) became required in the same way when boost-step-feeds was merged, 4 December 2026 |
 | C18: Boost's own recovery temp target switched Boost off under the high-target rule | Not applicable: Trio's Boost sets no recovery temp target; recovery is carried in the post-exercise state only |
-| Flake, 30 November 2026: `WatchLogIngestTests` "Overlapping batches arriving together are stored once" got 60 messages for 80 once in a full hosted run on boost-safety-matrix; it passed three times alone on that commit and alone on the commit before the change (3c58898a6), and the branch does not touch watch-log ingest | Nothing yet; run a failing hosted test alone on the commit and its parent before calling it real or a flake |
+| Flake, 30 November 2026: `WatchLogIngestTests` "Overlapping batches arriving together are stored once" got 60 messages for 80 once in a full hosted run on boost-safety-matrix; it passed three times alone on that commit and alone on the commit before the change (3c58898a6), and the branch does not touch watch-log ingest | Not a flake: each received file queued its store inside a detached task, so a later batch could be stored first and its high-water seq filtered out the earlier one (seen again 10 December 2026, 60 for 80). Batches now queue in arrival order in `receive()`; the test calls `receive()` three times in a row and checks each returned store is already the queue's tail, so moving the queueing back into the task fails it every run |
 
 A new incident adds a row here naming its check, or "nothing yet".

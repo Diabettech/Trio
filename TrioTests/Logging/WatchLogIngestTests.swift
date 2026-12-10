@@ -65,14 +65,16 @@ import Testing
 
     @Test("Overlapping batches arriving together are stored once") func overlappingBatches() async throws {
         let fixture = try Fixture()
-        let batches = try [Self.entries(1 ... 40), Self.entries(1 ... 60), Self.entries(21 ... 80)].map { try fixture.stage($0) }
+        let files = try [Self.entries(1 ... 40), Self.entries(1 ... 60), Self.entries(21 ... 80)].map { try fixture.received($0) }
 
-        let acks = await withTaskGroup(of: UInt64.self) { group in
-            for batch in batches {
-                group.addTask { await fixture.ingest.ingest(batch) }
-            }
-            return await group.reduce(into: []) { $0.append($1) }
+        // Received one after another, as the session delegate calls receive(), then awaited together
+        let stores = try files.map { file in
+            let store = try #require(fixture.ingest.receive(file.0, metadata: file.1))
+            #expect(store == fixture.ingest.queuedTail, "receive() queues the batch before it returns")
+            return store
         }
+        var acks: [UInt64] = []
+        for store in stores { acks.append(await store.value) }
 
         let messages = fixture.sink.snapshot().map(\.message)
         #expect(messages.count == 80)

@@ -352,7 +352,11 @@ struct LoopStatusView: View {
     }
 
     private func getComputedTags(_ determination: OrefDetermination) -> [String] {
+        // Boost joins some reason parts with ";" and no space, so split those into separate tags.
         var tags: [String] = determination.reasonParts
+            .flatMap { $0.components(separatedBy: ";") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
 
         if state.isSmoothingEnabled {
             tags.append("Smoothing: On")

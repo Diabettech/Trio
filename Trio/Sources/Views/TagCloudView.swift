@@ -9,49 +9,13 @@ struct TagCloudView: View {
 
     @Environment(\.colorScheme) var colorScheme
 
-    @State private var totalHeight = CGFloat.zero // << variant for ScrollView/List
-//    = CGFloat.infinity // << variant for VStack
-
     var body: some View {
-        VStack {
-            GeometryReader { geometry in
-                self.generateContent(in: geometry)
+        TagFlowLayout {
+            ForEach(Array(tags.enumerated()), id: \.offset) { _, tag in
+                drawTag(for: tag, isMmolL: shouldParseToMmolL)
+                    .padding(3)
             }
         }
-        .frame(height: totalHeight) // << variant for ScrollView/List
-//        .frame(maxHeight: totalHeight) // << variant for VStack
-    }
-
-    private func generateContent(in geometry: GeometryProxy) -> some View {
-        var width = CGFloat.zero
-        var height = CGFloat.zero
-
-        return ZStack(alignment: .topLeading) {
-            ForEach(self.tags, id: \.self) { tag in
-                self.drawTag(for: tag, isMmolL: shouldParseToMmolL)
-                    .padding([.horizontal, .vertical], 3)
-                    .alignmentGuide(.leading, computeValue: { dimensions in
-                        if abs(width - dimensions.width) > geometry.size.width {
-                            width = 0
-                            height -= dimensions.height
-                        }
-                        let result = width
-                        if tag == self.tags.last! {
-                            width = 0 // last item
-                        } else {
-                            width -= dimensions.width
-                        }
-                        return result
-                    })
-                    .alignmentGuide(.top, computeValue: { _ in
-                        let result = height
-                        if tag == self.tags.last! {
-                            height = 0 // last item
-                        }
-                        return result
-                    })
-            }
-        }.background(viewHeightReader($totalHeight))
     }
 
     private func drawTag(for textTag: String, isMmolL: Bool) -> some View {
@@ -192,15 +156,41 @@ struct TagCloudView: View {
 
         return updatedTag
     }
+}
 
-    private func viewHeightReader(_ binding: Binding<CGFloat>) -> some View {
-        GeometryReader { geometry -> Color in
-            let rect = geometry.frame(in: .local)
-            DispatchQueue.main.async {
-                binding.wrappedValue = rect.size.height
-            }
-            return .clear
+/// Lays tags out in rows, wrapping to the next row when the width runs out. A row is as tall as its
+/// tallest tag, so a tag that wraps onto two lines pushes the rows below it down instead of overlapping them.
+private struct TagFlowLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let frames = arrange(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: proposal.width ?? frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        for (subview, frame) in zip(subviews, arrange(subviews, width: bounds.width)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size)
+            )
         }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+        for subview in subviews {
+            // A tag wider than the row is given the row's width and wraps its text.
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight
+                rowHeight = 0
+            }
+            frames.append(CGRect(x: x, y: y, width: size.width, height: size.height))
+            x += size.width
+            rowHeight = max(rowHeight, size.height)
+        }
+        return frames
     }
 }
 
