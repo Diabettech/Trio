@@ -553,6 +553,11 @@ extension BaseFetchGlucoseManager {
         let chosen = selected == .ukf ? ukf.values : exponential
 
         for (stored, value) in zip(data, chosen) {
+            // A 38 holds no smoothed value, clearing one an earlier build wrote, so oref reads the raw error value
+            if stored.glucose == 38 {
+                stored.smoothedGlucose = nil
+                continue
+            }
             guard let value else { continue }
             stored.smoothedGlucose = value as NSDecimalNumber
         }

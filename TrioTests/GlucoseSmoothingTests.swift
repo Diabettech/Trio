@@ -277,6 +277,40 @@ import Testing
         #expect(Array(stored.suffix(5)) != Array(exponential.suffix(5)), "The stored values are the UKF's.")
     }
 
+    @Test(
+        "UKF selected: a newest reading of 38 is left unsmoothed, as the exponential smoother leaves it"
+    ) func testUkfLeaves38Raw(
+    ) async throws {
+        let values: [Int16] = [100, 105, 110, 115, 120, 38]
+        await createGlucoseSequence(values: values, interval: 5 * 60, isManual: false)
+
+        let ascending = try await fetchAndSortGlucose()
+        let stored: [Decimal?] = await testContext.perform {
+            BaseFetchGlucoseManager.applySmoothingAndStore(glucoseReadings: ascending, selected: .ukf)
+            return ascending.map { $0.smoothedGlucose?.decimalValue }
+        }
+
+        #expect(stored.last == .some(nil), "oref must read the raw 38, its CGM error value, not a smoothed 39.")
+        #expect(stored.dropLast().allSatisfy { $0 != nil }, "The readings before it are still smoothed.")
+    }
+
+    @Test(
+        "UKF selected: a 38 is left unsmoothed in a short window too, and a 39 stored by an earlier build is cleared"
+    ) func testUkf38ShortWindowAndStale(
+    ) async throws {
+        await createGlucoseSequence(values: [100, 105, 38], interval: 5 * 60, isManual: false)
+
+        let ascending = try await fetchAndSortGlucose()
+        let stored: [Decimal?] = await testContext.perform {
+            ascending.last?.smoothedGlucose = 39 // as a build before this fix stored it
+            BaseFetchGlucoseManager.applySmoothingAndStore(glucoseReadings: ascending, selected: .ukf)
+            return ascending.map { $0.smoothedGlucose?.decimalValue }
+        }
+
+        #expect(stored.last == .some(nil))
+        #expect(stored.dropLast().allSatisfy { $0 != nil })
+    }
+
     @Test("UKF selected: smooths a contiguous window and differs from exponential") func testUkfWritesItsOwnValues(
     ) async throws {
         let values: [Int16] = [100, 132, 94, 136, 90, 140, 92, 138, 96, 134, 98, 130, 101, 128, 103]

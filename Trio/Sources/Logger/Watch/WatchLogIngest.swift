@@ -56,8 +56,13 @@ final class WatchLogIngest: @unchecked Sendable {
 
     // Returns the seq to acknowledge to the watch, once the records are stored
     @discardableResult func ingest(_ batch: Batch) async -> UInt64 {
-        // The watch resends unacknowledged entries, so batches overlap; storing them one at a time keeps the seq filter exact
-        let store = lastStore.withLock { previous in
+        await enqueue(batch).value
+    }
+
+    // Queues the batch behind the ones before it, in call order. The watch resends unacknowledged entries,
+    // so batches overlap; storing them one at a time, in the order received, keeps the seq filter exact.
+    private func enqueue(_ batch: Batch) -> Task<UInt64, Never> {
+        lastStore.withLock { previous in
             let store = Task { [previous] in
                 _ = await previous?.value
                 return await self.store(batch)
@@ -65,7 +70,6 @@ final class WatchLogIngest: @unchecked Sendable {
             previous = store
             return store
         }
-        return await store.value
     }
 
     private func store(_ batch: Batch) async -> UInt64 {
@@ -96,16 +100,23 @@ final class WatchLogIngest: @unchecked Sendable {
         return lastSeqs[installID]?.uint64Value ?? 0
     }
 
-    func receive(_ file: URL, metadata: [String: Any]?) {
-        guard metadata?[WatchLogTransfer.marker] != nil else { return }
+    // The newest queued store, for tests that check receive() queues before it returns
+    var queuedTail: Task<UInt64, Never>? { lastStore.withLock { $0 } }
+
+    // Returns the queued store, or nil for a file that is not a watch log or is rejected
+    @discardableResult func receive(_ file: URL, metadata: [String: Any]?) -> Task<UInt64, Never>? {
+        guard metadata?[WatchLogTransfer.marker] != nil else { return nil }
         guard let batch = Self.stage(file, metadata: metadata) else {
             warning(.watch, "Rejected a watch log file with invalid metadata or over the size limit")
-            return
+            return nil
         }
+        // Queued here, not inside the task, so a later file can't be stored first and its seqs filter out this one's
+        let store = enqueue(batch)
         Task.detached(priority: .utility) {
-            let ack = await self.ingest(batch)
+            let ack = await store.value
             Self.send([WatchLogTransfer.ack: NSNumber(value: ack), WatchLogTransfer.installID: batch.installID])
         }
+        return store
     }
 
     // Asks the watch for its newest entries and waits briefly for them to land
