@@ -74,6 +74,33 @@ import Testing
         }
     }
 
+    @Test("Default setting: oref's stored values are the exponential smoother's, not the UKF's") func testDefaultWritesExponential(
+    ) async throws {
+        // A trace on which the two smoothers disagree, so a regression to the UKF fails here.
+        let values: [Int16] = [100, 132, 94, 136, 90, 140, 92, 138, 96, 134, 98, 130, 101, 128, 103]
+        await createGlucoseSequence(values: values, interval: 5 * 60, isManual: false)
+        #expect(fetchGlucoseManager.settingsManager.settings.glucoseSmoother == .exponential)
+
+        await fetchGlucoseManager.applyGlucoseSmoothing(context: testContext)
+
+        let ascending = try await fetchAndSortGlucose()
+        let (stored, exponential): ([Decimal?], [Decimal?]) = await testContext.perform {
+            let exponential = ExponentialSmoother.smooth(values: ascending.map { Int($0.glucose) }, dates: ascending.map(\.date))
+            return (ascending.map { $0.smoothedGlucose?.decimalValue }, exponential)
+        }
+        #expect(Array(stored.suffix(14)) == Array(exponential.suffix(14)))
+    }
+
+    @Test(
+        "Settings saved without a smoother choice, or with the retired 'adaptive', decode to exponential"
+    ) func testSmootherDecodeDefault(
+    ) throws {
+        let decode = { (json: String) in try JSONDecoder().decode(TrioSettings.self, from: Data(json.utf8)) }
+        #expect(try decode(#"{"smoothGlucose": true}"#).glucoseSmoother == .exponential)
+        #expect(try decode(#"{"smoothGlucose": true, "glucoseSmoother": "adaptive"}"#).glucoseSmoother == .exponential)
+        #expect(try decode(#"{"smoothGlucose": true, "glucoseSmoother": "ukf"}"#).glucoseSmoother == .ukf)
+    }
+
     @Test("Exponential smoothing does not smooth manual glucose entries") func testAdaptiveSmoothingIgnoresManual() async throws {
         // GIVEN: Mixed manual + CGM values
         await createGlucoseSequence(values: [100, 105, 110, 115, 120].map(Int16.init), interval: 5 * 60, isManual: false)
