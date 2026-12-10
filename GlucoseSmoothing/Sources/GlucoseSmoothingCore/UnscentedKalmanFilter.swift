@@ -1,3 +1,5 @@
+// Swift port by Tim Street of AndroidAPS `UnscentedKalmanFilterPlugin.kt` (AGPL-3.0), written by piecycle
+// (AndroidAPS efd1a3c417, May 2026) with refactors by Milos Kozak. See ACKNOWLEDGEMENTS.md.
 import Foundation
 
 /// Two-state UKF over [glucose, rate] with adaptive measurement noise, gap segmentation and an RTS

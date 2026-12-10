@@ -4,16 +4,8 @@ import Testing
 
 @testable import Trio
 
-/// Regression guard for the UKF glucose-smoother ORDER bug.
-///
-/// `fetchGlucose` returns readings **oldest-first** (it fetches date-descending for the limit, then
-/// reverses). `UnscentedKalmanFilter.smooth` requires **newest-first** — fed oldest-first its
-/// segmentation sees negative time-diffs, forms no segment, and copies raw, so the filter goes inert.
-/// `applySmoothingAndStore` must therefore reverse before feeding the UKF core.
-///
-/// This test feeds the production method the production order (oldest-first) and asserts (a) the UKF
-/// actually smooths (departs from raw) and (b) the stored values match an independent newest-first
-/// UKF run. If the reversal is ever removed, both assertions fail.
+/// `fetchGlucose` returns readings oldest-first and the UKF needs newest-first; fed oldest-first it
+/// forms no segment and copies raw. Fails if `applySmoothingAndStore` stops reversing.
 @Suite("UKF ordering regression", .serialized) struct UkfOrderingRegressionTest {
     @Test(
         "applySmoothingAndStore feeds the UKF core newest-first (guards the oldest-first order bug)"

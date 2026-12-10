@@ -1,3 +1,4 @@
+// Mirrors AndroidAPS `TrendArrow` and `InMemoryGlucoseValue` (AGPL-3.0) for the UKF port. See ACKNOWLEDGEMENTS.md.
 import Foundation
 
 /// Trend arrow derived from the filter's rate estimate. Mirrors AndroidAPS `TrendArrow`
@@ -13,12 +14,8 @@ public enum TrendArrow: String, Codable, Equatable, Sendable {
     case doubleDown
 }
 
-/// One CGM reading as the smoother sees it — the Swift equivalent of AndroidAPS
-/// `InMemoryGlucoseValue` (`core/data/.../iob/InMemoryGlucoseValue.kt`), reduced to the fields the
-/// UKF reads (`timestamp`, `value`) and writes (`smoothed`, `trendArrow`).
-///
-/// `smooth()` is handed data **newest-first** — index 0 is the most recent reading, timestamps
-/// descending — exactly as AndroidAPS hands its bucketed 5-min data to `Smoothing.smooth`.
+/// One CGM reading as the UKF reads it (`timestamp`, `value`) and writes it (`smoothed`, `trendArrow`).
+/// `smooth()` takes these newest-first.
 public struct InMemoryGlucoseValue: Equatable, Sendable {
     /// Epoch milliseconds.
     public var timestamp: Int64

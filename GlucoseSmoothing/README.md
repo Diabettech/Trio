@@ -22,9 +22,8 @@ interpolates across every gap before any smoother runs.
 
 ## Provenance
 
-`UnscentedKalmanFilter` ports AndroidAPS `UnscentedKalmanFilterPlugin.kt` (original by piecycle,
-May 2026, with refactors by Milos Kozak) in the adaptive revision by Tim Street from Boost-AAPS-core, without its
-IOB-gated compression-low guard. It matches a Python reference implementation to 1e-6
+`UnscentedKalmanFilter` ports AndroidAPS `UnscentedKalmanFilterPlugin.kt` (AGPL-3.0; written by
+piecycle, May 2026, with refactors by Milos Kozak). See ACKNOWLEDGEMENTS.md. It matches a Python reference implementation to 1e-6
 (`UkfPythonParityTests`) and the Kotlin unit test's golden vectors (`UkfGoldenVectorTests`).
 
 ## Use
@@ -40,8 +39,12 @@ let smoothed = engine.smooth(GlucoseBucketing.recentWindow(readings)) // reading
 ## Test
 
 ```
-cd GlucoseSmoothing && swift test
+swift test --package-path GlucoseSmoothing
 ```
+
+CI runs the same command. `StepRampTests` replays drop onsets, a rise to a plateau, calibration
+steps and gaps one reading at a time and prints the newest stored value and its 5-minute delta
+from each smoother.
 
 ## Scope
 

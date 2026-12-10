@@ -1,14 +1,12 @@
+import Foundation
 @testable import GlucoseSmoothingCore
-import XCTest
+import Testing
 
-/// Golden-vector parity for the Swift UKF port — the behaviours the shipped AndroidAPS Kotlin
-/// unit test asserts (`UnscentedKalmanFilterPluginTest.kt`), same input vectors and thresholds.
-/// These are the formal correctness gate: the Swift port must reproduce them op-for-op, exactly as
-/// the reference Python `benchmark.py` aborts unless its UKF passes the same 9.
-final class UkfGoldenVectorTests: XCTestCase {
+/// The behaviours AndroidAPS's `UnscentedKalmanFilterPluginTest.kt` asserts, same inputs and thresholds.
+@Suite("UKF golden vectors") struct UkfGoldenVectorTests {
     private func filter() -> UnscentedKalmanFilter { UnscentedKalmanFilter() }
 
-    /// Newest-first series (index 0 = most recent) at `stepMin`-minute spacing, timestamps descending.
+    /// Newest-first at `stepMin`-minute spacing.
     private func series(_ values: [Double], stepMin: Int64 = 5) -> [InMemoryGlucoseValue] {
         let base: Int64 = 1_700_000_000_000
         return values.enumerated().map { i, v in
@@ -16,67 +14,59 @@ final class UkfGoldenVectorTests: XCTestCase {
         }
     }
 
-    func testEmptyInputReturnsTheSameEmptyList() {
-        let out = filter().smooth([])
-        XCTAssertTrue(out.isEmpty)
+    @Test("Empty input returns an empty list") func emptyInput() {
+        #expect(filter().smooth([]).isEmpty)
     }
 
-    func testSingleValueIsCopiedToSmoothedFlooredAt39() {
-        XCTAssertEqual(filter().smooth(series([100]))[0].smoothed, 100.0)
-        XCTAssertEqual(filter().smooth(series([20]))[0].smoothed, 39.0)
+    @Test("A single value is copied, floored at 39") func singleValue() {
+        #expect(filter().smooth(series([100]))[0].smoothed == 100.0)
+        #expect(filter().smooth(series([20]))[0].smoothed == 39.0)
     }
 
-    func testErrorCode38ValuesCollapseToThe39FloorWithNoValidSegment() {
-        let out = filter().smooth(series([38, 38, 38]))
-        XCTAssertEqual(out.map(\.smoothed), [39.0, 39.0, 39.0])
+    @Test("Error code 38 values collapse to the 39 floor") func errorCode38() {
+        #expect(filter().smooth(series([38, 38, 38])).map(\.smoothed) == [39.0, 39.0, 39.0])
     }
 
-    func testACleanSeriesSmoothsEveryPointToASaneValue() {
+    @Test("A clean series smooths every point to a sane value") func cleanSeries() throws {
         let out = filter().smooth(series([101, 99, 100, 102, 98, 100, 101, 99, 100, 100]))
-        XCTAssertEqual(out.count, 10)
+        #expect(out.count == 10)
         for v in out {
-            XCTAssertNotNil(v.smoothed)
-            XCTAssertGreaterThanOrEqual(v.smoothed!, 39.0)
-            XCTAssertEqual(v.smoothed!, 100.0, accuracy: 30.0)
+            let s = try #require(v.smoothed)
+            #expect(s >= 39.0)
+            #expect(abs(s - 100.0) <= 30.0)
         }
     }
 
-    func testARisingSeriesProducesARisingSmoothedTrend() {
-        // newest-first: data[0] is the most recent (highest), data.last() the oldest (lowest).
+    @Test("A rising series gives a rising smoothed trend") func risingSeries() throws {
         let out = filter().smooth(series([150, 140, 130, 120, 110, 100, 90, 80]))
-        XCTAssertGreaterThan(out.first!.smoothed!, out.last!.smoothed!)
+        #expect(try #require(out.first?.smoothed) > (try #require(out.last?.smoothed)))
     }
 
-    func testAnIsolatedSpikeIsDampenedTowardTheSurroundingLevel() {
-        let out = filter().smooth(series([100, 100, 100, 300, 100, 100, 100, 100]))
-        let spike = out[3]
-        XCTAssertEqual(spike.value, 300.0)
-        XCTAssertLessThan(spike.smoothed!, 200.0)
+    @Test("An isolated spike is dampened") func spikeDampened() throws {
+        let spike = filter().smooth(series([100, 100, 100, 300, 100, 100, 100, 100]))[3]
+        #expect(spike.value == 300.0)
+        #expect(try #require(spike.smoothed) < 200.0)
     }
 
-    func testDataSpanningAMajorGapIsSplitIntoSegmentsAndBothClustersAreSmoothed() {
+    @Test("Data across a major gap is split and both clusters are smoothed") func majorGapSplit() {
         let base: Int64 = 1_700_000_000_000
         let clusterA = [100.0, 101.0, 99.0].enumerated().map { i, v in
             InMemoryGlucoseValue(timestamp: base - Int64(i) * 5 * 60000, value: v)
         }
-        let gapBase = base - Int64(3 * 5 + 120) * 60000 // 120-min (major) gap after cluster A
+        let gapBase = base - Int64(3 * 5 + 120) * 60000
         let clusterB = [120.0, 119.0, 121.0].enumerated().map { i, v in
             InMemoryGlucoseValue(timestamp: gapBase - Int64(i) * 5 * 60000, value: v)
         }
-        let out = filter().smooth(clusterA + clusterB)
-        XCTAssertGreaterThanOrEqual(out.filter { $0.smoothed != nil }.count, 4)
+        #expect(filter().smooth(clusterA + clusterB).filter { $0.smoothed != nil }.count >= 4)
     }
 
-    func testSmoothingIsDeterministicAcrossFreshInstances() {
+    @Test("Smoothing is deterministic across fresh instances") func deterministic() throws {
         let a = filter().smooth(series([120, 118, 122, 119, 121, 120, 118]))
         let b = filter().smooth(series([120, 118, 122, 119, 121, 120, 118]))
-        for i in a.indices { XCTAssertEqual(b[i].smoothed!, a[i].smoothed!, accuracy: 1E-9) }
+        for i in a.indices { #expect(abs(try #require(b[i].smoothed) - (try #require(a[i].smoothed))) <= 1E-9) }
     }
 
-    func testOrphanPointsIsolatedByAGapAreFilledNotLeftNil() {
-        // Two leading (newest) points isolated by a 90-min gap from a 3-point segment join no segment
-        // (run < 3). They must be filled with their floored raw value — never returned nil — matching
-        // the reference Python V4UKF and keeping the `.smoothed` contract for Seam-1 consumers.
+    @Test("Points isolated by a gap get floored raw, never nil") func orphanPointsFilled() {
         let base: Int64 = 1_700_000_000_000
         let step: Int64 = 5 * 60000
         let readings = [
@@ -87,8 +77,8 @@ final class UkfGoldenVectorTests: XCTestCase {
             InMemoryGlucoseValue(timestamp: base - step - 100 * 60000, value: 121)
         ]
         let out = filter().smooth(readings)
-        for v in out { XCTAssertNotNil(v.smoothed, "every returned point must have a smoothed value") }
-        XCTAssertEqual(out[0].smoothed, 105.0) // orphan → floored raw
-        XCTAssertEqual(out[1].smoothed, 103.0)
+        #expect(out.allSatisfy { $0.smoothed != nil })
+        #expect(out[0].smoothed == 105.0)
+        #expect(out[1].smoothed == 103.0)
     }
 }
