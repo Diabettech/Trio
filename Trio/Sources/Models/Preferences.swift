@@ -54,10 +54,10 @@ struct Preferences: JSON, Equatable {
     var threshold_setting: Decimal = 60
     var updateInterval: Decimal = 20
     var boostMode: BoostMode = .off
-    // A temp target above this switches Boost off (unless boostAllowWithHighTt, which has no settings row).
+    // A temp target above this switches Boost off (unless boostAllowWithHighTt).
     var boostDynIsfNormalTarget: Decimal = 99
     // V1 tier-engine SMB sizing (AAPS DetermineBasalBoost). Not shown in the settings screens, apart from
-    // Boost max IOB: V6 replaces V1's SMB on the cycles it runs, but V1's dose still bounds V6 in the
+    // Boost max IOB and Boost with a high temp target: V6 replaces V1's SMB on the cycles it runs, but V1's dose still bounds V6 in the
     // non-meal states and the post-rescue window, and is what is delivered whenever V6 stands aside.
     // Defaults and ranges are AAPS's (DoubleKey ApsBoostBolus, ApsBoostMaxIob, ApsBoostInsulinReqPct,
     // ApsBoostScale, ApsBoostPercentScale; BooleanKey ApsBoostEnablePercentScale, ApsBoostAllowWithHighTt).

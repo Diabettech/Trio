@@ -15,7 +15,7 @@ The Boost settings are under Settings › Features. They do not appear in the se
 | Where | What is there |
 |---|---|
 | Boost (V6) | Off, Shadow or Active. Shadow logs what Boost would have done and doses as plain Trio. |
-| Boost V6 Tuning | Aggression, Hypo Caution and Boost max IOB. |
+| Boost V6 Tuning | Aggression, Hypo Caution, Boost max IOB and Allow Boost with High Temp Targets. |
 | Boost Night Mode | Overnight SMB limits. |
 | Advanced Boost Settings › Auto-config | Run auto-config now, described below. |
 | Advanced Boost Settings › Latest Boost cycle | What Boost decided on the last loop, in words. |
