@@ -230,3 +230,18 @@ Instructions in **greater detail**:
 - [Looped Facebook Group](https://m.facebook.com/groups/TheLoopedGroup/)
 
 For questions or contributions, please join our [Discord server](https://discord.triodocs.org).
+
+## License
+
+Trio is licensed under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)**. The full text is in [`LICENSE.txt`](LICENSE.txt). Copyright, the retained MIT notice from Trio's FreeAPS X heritage, and third-party terms are in [`NOTICE.md`](NOTICE.md).
+
+In short, and without replacing the license itself:
+
+- You may use, study, modify, and share Trio.
+- If you distribute Trio or a modified version, you must release your source under the same license and keep the copyright and license notices intact.
+- If you run a modified version as a network service that other people interact with, AGPL section 13 requires you to offer those users the corresponding source of your version.
+- There is no warranty. See [Please understand that Trio is](#please-understand-that-trio-is).
+
+Releases published before this license change remain available under the MIT license; everything from this point on is AGPL-3.0-or-later.
+
+The pump drivers, CGM drivers, service integrations, and algorithm packages that Trio builds against are separate projects included as git submodules, each under its own license (mostly MIT, BSD 2-Clause for TidepoolService). They are not covered by Trio's license. Bundled alarm sounds and voice alerts are covered by [`ACKNOWLEDGEMENTS.md`](ACKNOWLEDGEMENTS.md).
