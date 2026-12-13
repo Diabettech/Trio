@@ -96,6 +96,33 @@ Where to see it: tap the loop circle at the top of the Home screen. The Heart Ra
 
 Turning a source off: switch it off where it was turned on. The way back for the whole change is setting `BoostActivityMonitor.extraStepFeedsDose` to false, which keeps the sources visible in the log (`feeds=shadow`) but out of dosing.
 
+### Building and loading the Garmin face
+
+The face is a Connect IQ watch face in `tim2000s/BoostGarmin`, branch `trio`. That repository has two builds from the same source; the Trio one is `monkey-trio.jungle`, which takes Trio's Connect IQ push and sends heart rate and steps back. Which one is built is fixed at build time, so the face needs no setting on the phone. It has been built with Connect IQ SDK 9.2.0 for the Venu 2 and Venu 3; the other watches in its `manifest.xml` have not been built.
+
+One-time setup on the Mac:
+
+1. Install the Connect IQ SDK Manager (needs a Garmin developer account), then use it to download an SDK and the device files for your watch.
+2. `monkeyc` needs Java. The runtime inside Android Studio works: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"` and put `$JAVA_HOME/bin` on `PATH`.
+3. A developer key signs the build. Make one in the BoostGarmin checkout (its `.gitignore` already covers it) with `openssl genrsa -out developer_key.pem 4096`, then `openssl pkcs8 -topk8 -inform PEM -outform DER -in developer_key.pem -out developer_key -nocrypt`, and keep a backup: a face can only be updated with the key that signed it.
+
+Build, from the BoostGarmin checkout on branch `trio`, with `-d` set to your watch's product id from `manifest.xml`:
+
+```
+SDK="$HOME/Library/Application Support/Garmin/ConnectIQ/Sdks/connectiq-sdk-mac-9.2.0-2026-06-09-92a1605b2"
+"$SDK/bin/monkeyc" -d venu3 -f monkey-trio.jungle -o build-trio/boost-trio-venu3.prg -y developer_key -l 2
+```
+
+The build should end with `BUILD SUCCESSFUL`. A `.prg` is built for one watch model. To try it in the simulator first, run `"$SDK/bin/connectiq"`, then `"$SDK/bin/monkeydo" build-trio/boost-trio-venu3.prg venu3`.
+
+Loading it:
+
+1. Connect the watch to the Mac by USB. Older watches mount as a drive. Newer ones, the Venu 2 and 3 among them, use MTP and do not appear in Finder, so use an MTP client such as OpenMTP.
+2. Copy the `.prg` into `GARMIN/APPS/` on the watch, disconnect, and choose the face from the watch face list.
+3. The iPhone needs Garmin Connect installed with the watch paired in it. Then in Trio: Settings → Devices → Smart Watch → Garmin → Add Device, pick the watch, and set Configure Device Apps → Watchface Selection to Boost.
+
+Trio finds the face by its app id, `c87388c1-f2c7-4b3b-aec0-ed1d11af74de` in `GarminWatchSettings.swift`, which `manifest.xml` holds without hyphens as `c87388c1f2c74b3baec0ed1d11af74de`. That `id` must stay as it is. To remove the face, delete the `.prg` from `GARMIN/APPS/` and set Watchface Selection in Trio back to the face you use.
+
 ## Settings
 
 Under **Settings → Features**, the Boost sections are:
