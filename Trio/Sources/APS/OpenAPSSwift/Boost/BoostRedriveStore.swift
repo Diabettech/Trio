@@ -134,6 +134,39 @@ enum BoostRedriveStore {
         update(overridden ? overridePendingKey : pendingKey) { $0[key] = value.map { $0 ? 1.0 : 0.0 } }
     }
 
+    private static let lastResetKey = "boost.autoconfig.lastResetMs"
+    private static let lastRerunKey = "boost.autoconfig.lastRerunMs"
+
+    /// When the person last used Reset auto-config values and Re-run auto-config (AAPS 6.3.4); with the last
+    /// re-derivation they decide when Re-run is allowed. 0 when never.
+    static var lastResetMs: Double {
+        get { UserDefaults.standard.double(forKey: lastResetKey) }
+        set { UserDefaults.standard.set(newValue, forKey: lastResetKey) }
+    }
+
+    static var lastRerunMs: Double {
+        get { UserDefaults.standard.double(forKey: lastRerunKey) }
+        set { UserDefaults.standard.set(newValue, forKey: lastRerunKey) }
+    }
+
+    /// The last re-derivation, scheduled or run by hand, in ms; 0 before the first.
+    static var lastRedriveMs: Double {
+        lock.lock()
+        defer { lock.unlock() }
+        return UserDefaults.standard.double(forKey: lastRunKey) * 1000
+    }
+
+    /// What re-derivation is waiting to see twice, and its baselines, which Reset and Re-run clear (AAPS
+    /// MOVEMENT_LEDGERS). Left in place, the weekly run would apply movement measured from the old values to
+    /// the new ones. The written ledger stays: it is how re-derivation knows a value is auto-config's.
+    static func clearMovementLedgers() {
+        lock.lock()
+        defer { lock.unlock() }
+        UserDefaults.standard.removeObject(forKey: baselineKey)
+        UserDefaults.standard.removeObject(forKey: pendingKey)
+        UserDefaults.standard.removeObject(forKey: overridePendingKey)
+    }
+
     /// Clear everything. Used by tests for isolation.
     static func reset() {
         lock.lock()
@@ -143,6 +176,8 @@ enum BoostRedriveStore {
         UserDefaults.standard.removeObject(forKey: overridePendingKey)
         UserDefaults.standard.removeObject(forKey: lastRunKey)
         UserDefaults.standard.removeObject(forKey: writtenKey)
+        UserDefaults.standard.removeObject(forKey: lastResetKey)
+        UserDefaults.standard.removeObject(forKey: lastRerunKey)
     }
 
     private static func map(_ key: String) -> [String: Double] {

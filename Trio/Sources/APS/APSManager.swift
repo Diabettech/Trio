@@ -42,7 +42,31 @@ protocol APSManager {
     func cancelBolus(_ callback: ((Bool, String) -> Void)?) async
     /// Runs the Boost re-derivation now, from the settings screen, and returns one line per result.
     func runBoostAutoConfigNow(overrideHypoProtections: Bool) async -> [String]
+    /// Reset auto-config values (AAPS 6.3.4): a preview, or with `apply` the reset itself.
+    func boostAutoConfigReset(apply: Bool) async -> BoostAutoConfigAction
+    /// Re-run auto-config (AAPS 6.3.4): a preview, or with `apply` the re-run itself.
+    func boostAutoConfigRerun(apply: Bool) async -> BoostAutoConfigAction
     var iobFileDidUpdate: PassthroughSubject<Void, Never> { get }
+}
+
+/// One managed setting on the Reset or Re-run auto-config screen: its value now and after. `held` marks a raise
+/// the TBR guard held.
+struct BoostAutoConfigRow: Equatable {
+    let title: String
+    let now: String
+    let new: String
+    let held: Bool
+}
+
+/// What the Reset and Re-run auto-config screens show.
+enum BoostAutoConfigAction: Equatable {
+    case ready([BoostAutoConfigRow], applied: Bool)
+    case nothingToReset([BoostAutoConfigRow])
+    case notAllowedYet(days: Int)
+    case notActive
+    case tooLittleHistory(days: Int, readings: Int)
+    case busy
+    case failed
 }
 
 extension APSManager {
@@ -1110,6 +1134,190 @@ final class BaseAPSManager: APSManager, Injectable {
         return await redriveBoostAutoConfig(overrideHypoProtections: overrideHypoProtections)
     }
 
+    /// The setting's title as the Boost screens show it.
+    private static func boostKnobTitle(_ knob: BoostAutoConfigKnob) -> String {
+        switch knob {
+        case .aggression: return "Aggression"
+        case .hypoCaution: return "Hypo Caution"
+        case .confirmedCapU: return "Confirmed cap (U)"
+        case .committedCapU: return "Committed cap (U)"
+        case .cumulativeSmbCap60Min: return "Cumulative SMB cap / 60 min (U)"
+        case .boostBolus: return "Boost Bolus Cap (U)"
+        case .primerCapU: return "Early primer ceiling (U)"
+        case .fastCarbConfirm: return "Fast-carb confirm"
+        case .aggressiveEarlyConfirm: return "Confirm sooner"
+        case .velocityBudgetFloor: return "Velocity-budget floor"
+        case .primerTbrFallback: return "Primer as a temp basal"
+        }
+    }
+
+    private static func setBoostKnob(_ knob: BoostAutoConfigKnob, _ value: Double, _ p: inout Preferences) {
+        let d = Decimal(value)
+        switch knob {
+        case .aggression: p.boostV5Aggression = d
+        case .hypoCaution: p.boostV5HypoCaution = d
+        case .confirmedCapU: p.boostV5ConfirmedCapU = d
+        case .committedCapU: p.boostV5CommittedCapU = d
+        case .cumulativeSmbCap60Min: p.boostCumulativeSmbCap60Min = d
+        case .boostBolus: p.boostBolus = d
+        case .primerCapU: p.boostV5PrimerCapU = d
+        case .aggressiveEarlyConfirm,
+             .fastCarbConfirm,
+             .primerTbrFallback,
+             .velocityBudgetFloor: break
+        }
+    }
+
+    private static func boostSwitch(_ knob: BoostAutoConfigKnob, _ p: Preferences) -> Bool {
+        switch knob {
+        case .fastCarbConfirm: return p.boostV5FastCarbConfirm
+        case .aggressiveEarlyConfirm: return p.boostV5AggressiveEarlyConfirm
+        case .velocityBudgetFloor: return p.boostV5VelocityBudgetActive
+        case .primerTbrFallback: return p.boostV5PrimerTbrFallback
+        default: return false
+        }
+    }
+
+    private static func setBoostSwitch(_ knob: BoostAutoConfigKnob, _ value: Bool, _ p: inout Preferences) {
+        switch knob {
+        case .fastCarbConfirm: p.boostV5FastCarbConfirm = value
+        case .aggressiveEarlyConfirm: p.boostV5AggressiveEarlyConfirm = value
+        case .velocityBudgetFloor: p.boostV5VelocityBudgetActive = value
+        case .primerTbrFallback: p.boostV5PrimerTbrFallback = value
+        default: break
+        }
+    }
+
+    /// The managed settings now and after, as the Reset and Re-run screens list them.
+    private static func boostAutoConfigRows(
+        _ now: Preferences, _ after: Preferences, held: Set<BoostAutoConfigKnob> = []
+    ) -> [BoostAutoConfigRow] {
+        func num(_ k: BoostAutoConfigKnob, _ p: Preferences) -> String { String(format: "%.2f", boostKnobValue(k, p)) }
+        func sw(_ k: BoostAutoConfigKnob, _ p: Preferences) -> String { boostSwitch(k, p) ? "On" : "Off" }
+        return BoostAutoConfigKnob.doubleKnobs.map {
+            BoostAutoConfigRow(title: boostKnobTitle($0), now: num($0, now), new: num($0, after), held: held.contains($0))
+        } + BoostAutoConfigKnob.booleanKnobs.map {
+            BoostAutoConfigRow(title: boostKnobTitle($0), now: sw($0, now), new: sw($0, after), held: false)
+        }
+    }
+
+    /// Whether Reset would change anything, compared on the values rather than their two-decimal display.
+    private static func boostResetChanges(_ p: Preferences) -> Bool {
+        let next = boostResetPreferences(p)
+        return BoostAutoConfigKnob.doubleKnobs.contains {
+            abs(boostKnobValue($0, next) - boostKnobValue($0, p)) > BoostV5AutoConfigApply.defaultEps
+        } || BoostAutoConfigKnob.booleanKnobs.contains { boostSwitch($0, next) != boostSwitch($0, p) }
+    }
+
+    /// Every managed setting that gives more insulin than its factory default put back to the default; lowered
+    /// ones kept (AAPS 6.3.4 resetValue and resetSwitch).
+    private static func boostResetPreferences(_ p: Preferences) -> Preferences {
+        let stock = Preferences()
+        var next = p
+        for k in BoostAutoConfigKnob.doubleKnobs {
+            let v = BoostV5AutoConfigApply.resetValue(k, current: boostKnobValue(k, p), defaultValue: boostKnobValue(k, stock))
+            if abs(v - boostKnobValue(k, p)) > BoostV5AutoConfigApply.defaultEps { setBoostKnob(k, v, &next) }
+        }
+        for k in BoostAutoConfigKnob.booleanKnobs {
+            setBoostSwitch(
+                k,
+                BoostV5AutoConfigApply.resetSwitch(k, current: boostSwitch(k, p), defaultValue: boostSwitch(k, stock)),
+                &next
+            )
+        }
+        return next
+    }
+
+    /// Reset auto-config values (AAPS 6.3.4, 2983abbd2f). Puts every raised managed setting back to its
+    /// default and leaves lowered ones, clears the re-derivation's movement ledgers so the weekly run measures
+    /// from the new values, and stamps the reset that allows a Re-run. The resolved marks are kept, so first
+    /// set-up does not run again until the person re-runs it. A reset with nothing raised is still stamped.
+    func boostAutoConfigReset(apply: Bool) async -> BoostAutoConfigAction {
+        guard apply else {
+            let p = settingsManager.preferences
+            let rows = Self.boostAutoConfigRows(p, Self.boostResetPreferences(p))
+            return Self.boostResetChanges(p) ? .ready(rows, applied: false) : .nothingToReset(rows)
+        }
+        guard BoostRedriveStore.tryBeginRun() else { return .busy }
+        defer { BoostRedriveStore.endRun() }
+        let p = settingsManager.preferences
+        let next = Self.boostResetPreferences(p)
+        settingsManager.preferences = next
+        BoostRedriveStore.clearMovementLedgers()
+        BoostRedriveStore.lastResetMs = Date().timeIntervalSince1970 * 1000
+        debug(.loop, "BoostV5 auto-config: raised values reset by the user")
+        return .ready(Self.boostAutoConfigRows(p, next), applied: true)
+    }
+
+    /// Re-run auto-config (AAPS 6.3.4, 2983abbd2f). First set-up again, from the last 14 days, for the settings
+    /// at their current default, with its TBR guard; every other value kept, except a cumulative cap auto-config
+    /// owns, which follows the new caps. Allowed straight after a reset while nothing is above its default, or
+    /// 5 days after auto-config last ran. The preview and the apply both work out `BoostV5AutoConfigApply.planRerun`,
+    /// so the apply writes what the screen showed unless the history or the values changed in between.
+    func boostAutoConfigRerun(apply: Bool) async -> BoostAutoConfigAction {
+        guard settingsManager.preferences.boostMode == .active else { return .notActive }
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        let lastRerun = BoostRedriveStore.lastRerunMs
+        let lastRun = max(BoostRedriveStore.lastRedriveMs, lastRerun)
+        let p0 = settingsManager.preferences
+        let nothingRaised = !Self.boostResetChanges(p0)
+        guard BoostV5AutoConfigApply.rerunAllowed(
+            nowMs: nowMs, lastRunMs: lastRun, lastRerunMs: lastRerun,
+            lastResetMs: BoostRedriveStore.lastResetMs, nothingRaised: nothingRaised
+        ) else { return .notAllowedYet(days: Int((nowMs - lastRun) / 86_400_000)) }
+        if apply { guard BoostRedriveStore.tryBeginRun() else { return .busy } }
+        defer { if apply { BoostRedriveStore.endRun() } }
+        let history: (suggestion: BoostV5AutoConfig.Suggestion?, tbr70: Double, sev54: Double, days: Int, readings: Int)?
+        do { history = try await boostOnboardingHistory() } catch {
+            debug(.loop, "BoostV5 auto-config re-run: history read failed: \(error)")
+            return .failed
+        }
+        guard let history, let s = history.suggestion else {
+            return .tooLittleHistory(days: history?.days ?? 0, readings: history?.readings ?? 0)
+        }
+        let p = settingsManager.preferences
+        let stock = Preferences()
+        let plan = BoostV5AutoConfigApply.planRerun(
+            suggestion: s, tbrBelow70Pct: history.tbr70, timeBelow54Pct: history.sev54,
+            current: { Self.boostKnobValue($0, p) },
+            defaults: { Self.boostKnobValue($0, stock) },
+            currentSwitch: { Self.boostSwitch($0, p) },
+            defaultSwitch: { Self.boostSwitch($0, stock) },
+            isUserTuned: { Self.boostKnobUserTuned($0, p, stock: stock) },
+            lastWritten: { BoostRedriveStore.lastWritten($0) }
+        )
+        var next = p
+        for (k, v) in plan.values where abs(v - Self.boostKnobValue(k, p)) > BoostV5AutoConfigApply.defaultEps {
+            Self.setBoostKnob(k, v, &next)
+        }
+        for (k, v) in plan.switches { Self.setBoostSwitch(k, v, &next) }
+        let rows = Self.boostAutoConfigRows(p, next, held: plan.heldByGuard)
+        guard apply else { return .ready(rows, applied: false) }
+
+        // A cap Re-run wrote is auto-config's again, not the person's.
+        for k in plan.written.keys {
+            switch k {
+            case .confirmedCapU: next.boostV5ConfirmedCapUUserSet = false
+            case .committedCapU: next.boostV5CommittedCapUUserSet = false
+            case .cumulativeSmbCap60Min: next.boostCumulativeSmbCap60MinUserSet = false
+            default: break
+            }
+        }
+        // First set-up is complete after a re-run: every managed setting is marked resolved.
+        for k in BoostAutoConfigKnob.allCases where !next.boostV5AutoConfigResolved.contains(k.rawValue) {
+            next.boostV5AutoConfigResolved.append(k.rawValue)
+        }
+        settingsManager.preferences = next
+        for (k, v) in plan.written { BoostRedriveStore.recordWritten(k, v) }
+        for k in BoostAutoConfigKnob.booleanKnobs where Self.boostSwitch(k, p) == Self.boostSwitch(k, stock) {
+            BoostRedriveStore.recordWrittenBool(k, plan.switches[k] ?? Self.boostSwitch(k, next))
+        }
+        BoostRedriveStore.clearMovementLedgers()
+        BoostRedriveStore.lastRerunMs = nowMs
+        debug(.loop, "BoostV5 auto-config: re-run by the user; held by the TBR guard: \(plan.heldByGuard.map(\.rawValue))")
+        return .ready(rows, applied: true)
+    }
+
     /// Auto-config: when the user runs Boost V5 active, seed the V5 knobs from their own
     /// last-14-day prior (oref) dosing + glycaemia. Suggestion-only: writes a knob ONLY while the
     /// user hasn't tuned it (caps: `…UserSet` flag; others: value differs from EVERY factory
@@ -1341,6 +1549,74 @@ final class BaseAPSManager: APSManager, Injectable {
         ))
     }
 
+    /// The last 14 days as first set-up reads them: the derivation (nil with too little history) and the time
+    /// below 70 and 54 mg/dL its guard reads. Nil when there is no glucose at all. Shared by first set-up and
+    /// Re-run auto-config, so the two read the same history.
+    private func boostOnboardingHistory() async throws
+        -> (suggestion: BoostV5AutoConfig.Suggestion?, tbr70: Double, sev54: Double, days: Int, readings: Int)?
+    {
+        let since = Date().addingTimeInterval(-14 * 86400)
+
+        // Glycaemia (last 14 days). dev's `fetchGlucose` is synchronous and context-bound, so
+        // both the fetch and every read of the returned managed objects happen inside the
+        // context's `perform` block; only plain values cross back out.
+        let glucoseContext = CoreDataStack.shared.newTaskContext()
+        glucoseContext.name = "boostAutoConfigGlucose"
+        let summary: (values: [Int], firstDate: Date)? = try await glucoseContext.perform {
+            let glucose = try self.fetchGlucose(
+                on: glucoseContext,
+                predicate: NSPredicate(format: "date >= %@", since as NSDate),
+                // No count limit: a one-minute CGM stores 1,440 readings a day, and a cap kept
+                // only the newest few days, so the history never reached the 7-day minimum.
+                batchSize: 1000
+            )
+            let values = glucose.compactMap { Int($0.glucose) }.filter { (20 ... 600).contains($0) }
+            guard !values.isEmpty else { return nil }
+            return (values, glucose.compactMap(\.date).min() ?? since)
+        }
+        guard let summary else { return nil }
+        let values = summary.values
+        let n = values.count
+        let tbr70 = 100.0 * Double(values.filter { $0 < 70 }.count) / Double(n)
+        let sev54 = 100.0 * Double(values.filter { $0 < 54 }.count) / Double(n)
+        let meanBg = Double(values.reduce(0, +)) / Double(n)
+        let daysWithData = max(1, Int(Date().timeIntervalSince(summary.firstDate) / 86400))
+
+        // Boluses (last 14 days), split into SMB vs manual.
+        let history = (try? await pumpHistoryStorage.getPumpHistory()) ?? []
+        let recent = history.filter { ($0.timestamp) >= since && ($0.type == .bolus || $0.type == .smb) }
+        func amt(_ e: PumpHistoryEvent) -> Double? { e.amount.map { Double(truncating: $0 as NSNumber) }
+            .flatMap { $0 > 0 ? $0 : nil } }
+        let smb = recent.filter { $0.isSMB == true || $0.type == .smb }.compactMap(amt)
+        let manual = recent.filter { !($0.isSMB == true || $0.type == .smb) }.compactMap(amt)
+
+        // True daily TDD (basal + bolus) via TDDStorage over the 14-day history, with a sanity
+        // guard; falls back to the conservative bolus-only estimate if unavailable/implausible.
+        var tddMedian = (smb + manual).reduce(0, +) / Double(daysWithData) // fallback: bolus-only
+        if let pm = pumpManager {
+            let history14d = history.filter { $0.timestamp >= since }
+            let basalProfile = (try? await storage.retrieveAsync(
+                OpenAPS.Settings.basalProfile, as: [BasalProfileEntry].self
+            )) ?? []
+            if let tdd = try? await tddStorage.calculateTDD(
+                pumpManager: pm, pumpHistory: history14d, basalProfile: basalProfile
+            ) {
+                let daily = Double(truncating: tdd.total as NSNumber) / Double(daysWithData)
+                if (5.0 ... 200.0).contains(daily) { tddMedian = daily }
+            }
+        }
+
+        let maxBolus = Double(truncating: settingsManager.pumpSettings.maxBolus as NSNumber)
+
+        let suggestion = BoostV5AutoConfig.compute(BoostV5AutoConfig.PriorDosing(
+            daysWithData: daysWithData, bgReadingCount: n, tddMedianU: tddMedian,
+            manualBolusesU: manual, smbAmountsU: smb,
+            tbrBelow70Pct: tbr70, timeBelow54Pct: sev54, meanGlucoseMgdl: meanBg,
+            currentMaxBolusU: maxBolus
+        ))
+        return (suggestion, tbr70, sev54, daysWithData, n)
+    }
+
     private func maybeAutoConfigureBoostV5() async {
         guard settingsManager.preferences.boostMode == .active else { return }
 
@@ -1399,65 +1675,9 @@ final class BaseAPSManager: APSManager, Injectable {
         let resolvedNow = settingsManager.preferences.boostV5AutoConfigResolved
         guard !BoostAutoConfigKnob.allCases.allSatisfy({ resolvedNow.contains($0.rawValue) }) else { return }
         do {
-            let since = Date().addingTimeInterval(-14 * 86400)
-
-            // Glycaemia (last 14 days). dev's `fetchGlucose` is synchronous and context-bound, so
-            // both the fetch and every read of the returned managed objects happen inside the
-            // context's `perform` block; only plain values cross back out.
-            let glucoseContext = CoreDataStack.shared.newTaskContext()
-            glucoseContext.name = "boostAutoConfigGlucose"
-            let summary: (values: [Int], firstDate: Date)? = try await glucoseContext.perform {
-                let glucose = try self.fetchGlucose(
-                    on: glucoseContext,
-                    predicate: NSPredicate(format: "date >= %@", since as NSDate),
-                    // No count limit: a one-minute CGM stores 1,440 readings a day, and a cap kept
-                    // only the newest few days, so the history never reached the 7-day minimum.
-                    batchSize: 1000
-                )
-                let values = glucose.compactMap { Int($0.glucose) }.filter { (20 ... 600).contains($0) }
-                guard !values.isEmpty else { return nil }
-                return (values, glucose.compactMap(\.date).min() ?? since)
-            }
-            guard let summary else { return }
-            let values = summary.values
-            let n = values.count
-            let tbr70 = 100.0 * Double(values.filter { $0 < 70 }.count) / Double(n)
-            let sev54 = 100.0 * Double(values.filter { $0 < 54 }.count) / Double(n)
-            let meanBg = Double(values.reduce(0, +)) / Double(n)
-            let daysWithData = max(1, Int(Date().timeIntervalSince(summary.firstDate) / 86400))
-
-            // Boluses (last 14 days), split into SMB vs manual.
-            let history = (try? await pumpHistoryStorage.getPumpHistory()) ?? []
-            let recent = history.filter { ($0.timestamp) >= since && ($0.type == .bolus || $0.type == .smb) }
-            func amt(_ e: PumpHistoryEvent) -> Double? { e.amount.map { Double(truncating: $0 as NSNumber) }
-                .flatMap { $0 > 0 ? $0 : nil } }
-            let smb = recent.filter { $0.isSMB == true || $0.type == .smb }.compactMap(amt)
-            let manual = recent.filter { !($0.isSMB == true || $0.type == .smb) }.compactMap(amt)
-
-            // True daily TDD (basal + bolus) via TDDStorage over the 14-day history, with a sanity
-            // guard; falls back to the conservative bolus-only estimate if unavailable/implausible.
-            var tddMedian = (smb + manual).reduce(0, +) / Double(daysWithData) // fallback: bolus-only
-            if let pm = pumpManager {
-                let history14d = history.filter { $0.timestamp >= since }
-                let basalProfile = (try? await storage.retrieveAsync(
-                    OpenAPS.Settings.basalProfile, as: [BasalProfileEntry].self
-                )) ?? []
-                if let tdd = try? await tddStorage.calculateTDD(
-                    pumpManager: pm, pumpHistory: history14d, basalProfile: basalProfile
-                ) {
-                    let daily = Double(truncating: tdd.total as NSNumber) / Double(daysWithData)
-                    if (5.0 ... 200.0).contains(daily) { tddMedian = daily }
-                }
-            }
-
-            let maxBolus = Double(truncating: settingsManager.pumpSettings.maxBolus as NSNumber)
-
-            guard let s = BoostV5AutoConfig.compute(BoostV5AutoConfig.PriorDosing(
-                daysWithData: daysWithData, bgReadingCount: n, tddMedianU: tddMedian,
-                manualBolusesU: manual, smbAmountsU: smb,
-                tbrBelow70Pct: tbr70, timeBelow54Pct: sev54, meanGlucoseMgdl: meanBg,
-                currentMaxBolusU: maxBolus
-            )) else {
+            guard let history = try await boostOnboardingHistory() else { return }
+            let (tbr70, sev54, daysWithData, n) = (history.tbr70, history.sev54, history.days, history.readings)
+            guard let s = history.suggestion else {
                 // Nothing resolves here: every open knob stays eligible and genuinely retries next cycle.
                 debug(.loop, "BoostV5 auto-config: insufficient history (days=\(daysWithData), bg=\(n)) — will retry")
                 return

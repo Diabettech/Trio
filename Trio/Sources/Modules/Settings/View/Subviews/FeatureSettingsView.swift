@@ -131,6 +131,8 @@ private struct BoostAdvancedSettingsView: View {
     @Environment(AppState.self) var appState
 
     @State private var showAutoConfig = false
+    @State private var showReset = false
+    @State private var showRerun = false
     @State private var latestCycle: (at: Date, lines: [String])?
 
     var body: some View {
@@ -140,6 +142,14 @@ private struct BoostAdvancedSettingsView: View {
                 footer: Text(BoostSettingInfo.runAutoConfig)
             ) {
                 Button("Run auto-config now") { showAutoConfig = true }
+                VStack(alignment: .leading, spacing: 4) {
+                    Button("Reset auto-config values") { showReset = true }
+                    BoostInfoText(BoostSettingInfo.resetAutoConfig)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Button("Re-run auto-config") { showRerun = true }
+                    BoostInfoText(BoostSettingInfo.rerunAutoConfig)
+                }
             }
             .listRowBackground(Color.chart)
 
@@ -162,6 +172,22 @@ private struct BoostAdvancedSettingsView: View {
                     try? await Task.sleep(for: .seconds(60))
                 }
             }
+
+            Section(header: Text("Boost base-engine SMB sizing")) {
+                BoostSliderRow(
+                    title: "Boost Bolus Cap (U)", info: BoostSettingInfo.boostBolus,
+                    value: $state.boostBolus, range: 0.1 ... 10, step: 0.1
+                )
+                BoostSliderRow(
+                    title: "Boost Insulin Required %", info: BoostSettingInfo.boostInsulinReqPct,
+                    value: $state.boostInsulinReqPct, range: 30 ... 100, step: 1
+                )
+                BoostSliderRow(
+                    title: "Boost Scale Value", info: BoostSettingInfo.boostScale,
+                    value: $state.boostScale, range: 0.1 ... 3, step: 0.1
+                )
+            }
+            .listRowBackground(Color.chart)
 
             Section(header: Text("Dosing (advanced)")) {
                 BoostSliderRow(
@@ -367,6 +393,134 @@ private struct BoostAdvancedSettingsView: View {
         .sheet(isPresented: $showAutoConfig) {
             BoostAutoConfigRunView(state: state)
         }
+        .sheet(isPresented: $showReset) {
+            BoostAutoConfigActionView(texts: .reset) { await state.boostAutoConfigReset(apply: $0) }
+        }
+        .sheet(isPresented: $showRerun) {
+            BoostAutoConfigActionView(texts: .rerun) { await state.boostAutoConfigRerun(apply: $0) }
+        }
+    }
+}
+
+/// Reset auto-config values and Re-run auto-config (AAPS 6.3.4 AutoConfigActionScreen): every managed setting
+/// now and after, written only once the person confirms.
+private struct BoostAutoConfigActionView: View {
+    struct Texts {
+        let title: String
+        let intro: String
+        let apply: String
+        let confirmTitle: String
+        let confirm: String
+        let done: String
+
+        static let reset = Texts(
+            title: "Reset auto-config values",
+            intro: "This puts every auto-config setting that has been raised, by hand or by auto-config, back to its default. A raised setting is one that gives more insulin than its default: for Primer as a temp basal that means off. Settings that have been lowered stay where they are. Nothing changes until you tap Reset. Export your settings first if you may want your current values back.",
+            apply: "Reset",
+            confirmTitle: "Reset raised values to the defaults?",
+            confirm: "Every raised value goes back to its default. Boost doses with these values from the next loop cycle.",
+            done: "Done. Any raised values are back at their defaults, and the old values are in the Now column. You can now re-run auto-config."
+        )
+        static let rerun = Texts(
+            title: "Re-run auto-config",
+            intro: "This sets every auto-config setting that is at its default from your last 14 days. Settings that are not at their default stay where they are. The 60-minute cumulative cap is the exception: when auto-config set it, it is worked out again from the new caps. While your time low is above auto-config's limit, the meal caps and the cumulative cap are not raised from their defaults; the Boost Bolus Cap and the primer are set from history as on a new install. Max IOB, Boost max IOB and your other settings do not change. Nothing changes until you tap Apply.",
+            apply: "Apply",
+            confirmTitle: "Set these from your history?",
+            confirm: "The settings at their default are replaced by the new values. Boost doses with them from the next loop cycle.",
+            done: "Done. Boost now uses the new values, and the old values are in the Now column."
+        )
+    }
+
+    let texts: Texts
+    let run: (Bool) async -> BoostAutoConfigAction
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var result: BoostAutoConfigAction?
+    @State private var working = false
+    @State private var confirming = false
+
+    private var rows: [BoostAutoConfigRow] {
+        switch result {
+        case let .nothingToReset(rows),
+             let .ready(rows, _): return rows
+        default: return []
+        }
+    }
+
+    private var applied: Bool { if case .ready(_, applied: true) = result { return true } else { return false } }
+
+    private var canApply: Bool {
+        switch result {
+        case .nothingToReset,
+             .ready(_, applied: false): return !working
+        default: return false
+        }
+    }
+
+    private var message: String? {
+        switch result {
+        case nil: return "Reading your settings…"
+        case .nothingToReset: return "No setting is above its default, so Reset changes no value. Tapping Reset still records a reset, which lets you re-run auto-config straight away."
+        case let .notAllowedYet(days): return "Re-run is allowed straight after Reset auto-config values, while no setting is above its default, or 5 days after auto-config last ran. Days since auto-config last ran: \(days)."
+        case .notActive: return "Auto-config runs only with Boost Active."
+        case let .tooLittleHistory(
+            days,
+            readings
+        ): return "There is not enough history yet: \(days) of \(BoostV5AutoConfig.minDays) days and \(readings) of \(BoostV5AutoConfig.minBgReadings) glucose readings. Nothing was changed."
+        case .busy: return "Auto-config is running now. Try again in a minute. Nothing was changed."
+        case .failed: return "This did not finish. Check the values in Advanced Boost."
+        case .ready(_, applied: true): return texts.done
+        case .ready: return nil
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(footer: Text(texts.intro)) {
+                    if let message { Text(message).font(.footnote) }
+                    Button(working ? "Working…" : texts.apply) { confirming = true }
+                        .disabled(!canApply)
+                }
+                if !rows.isEmpty {
+                    Section(
+                        header: HStack { Text("Setting")
+                            Spacer()
+                            Text("Now")
+                            Text("New").frame(width: 56, alignment: .trailing) },
+                        footer: rows
+                            .contains(where: \.held) ? Text("* Not raised, because of time low in the last 14 days.") : nil
+                    ) {
+                        ForEach(rows, id: \.title) { row in
+                            HStack {
+                                Text(row.title).font(.footnote)
+                                Spacer()
+                                Text(row.now).font(.footnote).foregroundStyle(.secondary)
+                                Text(row.held ? row.new + " *" : row.new).font(.footnote)
+                                    .fontWeight(row.now == row.new ? .regular : .semibold)
+                                    .frame(width: 56, alignment: .trailing)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(texts.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(applied ? "Done" : "Close") { dismiss() } }
+            }
+            .alert(texts.confirmTitle, isPresented: $confirming) {
+                Button("Cancel", role: .cancel) {}
+                Button(texts.apply) {
+                    working = true
+                    Task {
+                        result = await run(true)
+                        working = false
+                    }
+                }
+            } message: { Text(texts.confirm) }
+            .task { result = await run(false) }
+        }
     }
 }
 
@@ -527,6 +681,16 @@ private enum BoostSettingInfo {
         "SMBs are disabled when BG is below the profile target plus this offset. This gates night mode; it does not raise the target. Default: 1.5 mmol/L (27 mg/dL)"
     static let runAutoConfig =
         "Auto-config re-derives the dose caps, aggression and hypo caution from the last 28 days of your own history. It runs by itself every 7 days; this runs it now and shows what it did. It needs Boost Active, first set-up finished, and 24 hours since the last run. A raise is held back while time below 70 mg/dL is over 4.0% or time below 54 mg/dL is 1.0% or more."
+    static let resetAutoConfig =
+        "Puts every auto-config setting that has been raised back to its default. Settings that have been lowered stay where they are."
+    static let rerunAutoConfig =
+        "Sets the auto-config settings that are at their default from your last 14 days. Allowed after a reset, or 5 days after auto-config last ran. Needs Boost Active."
+    static let boostBolus =
+        "Maximum individual bolus from Boost's base engine. Auto-config sets it from your pump's max bolus. Default: 2.5 U"
+    static let boostInsulinReqPct =
+        "Percentage of the algorithm's insulin requirement that Boost's base engine delivers as an SMB. Default: 50"
+    static let boostScale =
+        "Multiplier for the Boost tier doses, scaled by the profile %. When the scaled value is 3 or more, the UAM Boost tiers (3 and 4) are off. Default: 1.0"
     static let overrideHypoProtections =
         "Lets this one run raise the dose caps and aggression, lower hypo caution, and switch on Confirm sooner and Fast-carb confirm even though your time below 70 or 54 mg/dL is over the limit that normally holds them back. Lowerings still apply, and every value stays inside its own limits. The automatic runs keep the protections."
     static let boostMaxIob =

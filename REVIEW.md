@@ -76,7 +76,9 @@ checklist in the global instructions and items 23 to 27 below.
    state.
 9. A new dosing preference is clamped to its slider range on decode in `Preferences.swift`, so an
    imported or corrupted settings file cannot feed an out-of-range or zero divisor to the engine.
-   Auto-config may seed a cap only while the per-knob user-touched flag is unset.
+   Auto-config may seed a cap only while the per-knob user-touched flag is unset. The one exception is
+   Re-run auto-config, which the person previews and confirms: it sets a cap at its default from history
+   even where the flag is on, and clears the flag on the caps it writes (`AutoConfigRerunTests`).
 10. A window meant as a duration is expressed in wall-clock time, not in invocations or cycles,
     since the loop cadence varies between one and five minutes. The ML lag buffer is the exception:
     its six lags stay at five-minute spacing, which is what the model was trained on, and entries
@@ -198,6 +200,7 @@ checklist in the global instructions and items 23 to 27 below.
 | An audit called the iOS automatic microbolus unbounded by Max Bolus, having read only the app | Item 6 |
 | Upstream's unit-test workflow runs only for the nightscout owner, so the fork has no CI gate; the `trio-fork-compliance` gate is not installed in this checkout | Nothing yet; items 18 to 20 by hand |
 | A hidden Boost max IOB at its 1 U default held every daytime Boost SMB to 0 U from 1 U on board until onboarding copied max IOB into it | `BoostV1DeterminationTests`: the default follows max IOB up to 12 U, a set value is a limit in V6 and in V1's tiers, and a pre-change file migrates to 12 once |
+| Re-run auto-config (6.3.4) sets a cap at its default even where the slider-set flag is on, by design, since the person confirms it | Item 9; `AutoConfigRerunTests` (a flagged cap at its default is set; the TBR guard holds the caps and the cumulative cap) |
 | Auto-config read the newest 6,000 or 12,000 glucose readings, so a one-minute CGM showed about 4 days and onboarding never ran | Nothing yet; the reads have no count limit |
 | Time-below-range is counted per reading, so a window spanning a 5-minute to 1-minute CGM change weights the 1-minute days five times | Pre-existing; nothing yet |
 | Without an HR feed the sleep detector qualified on the clock 90 min before night start and held it, so the evening meal ran as SLEEPING (found on an AAPS user, AAPS `ecaad5ec6b`; the same code was in Trio) | `SleepNoHrFeedTests`; each test fails against a mutant removing its part |
