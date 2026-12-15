@@ -493,7 +493,7 @@ final class BoostRecordStore {
             announced: Bool
         ) -> BoostRecord {
             let decision = result.decision
-            let snap = BoostActivityStore.shared.snapshot.flatMap { clock.timeIntervalSince($0.updatedAt) <= 1800 ? $0 : nil }
+            let snap = BoostActivityStore.shared.snapshot.flatMap { $0.isFresh(at: clock) ? $0 : nil }
             let activityPct = mode == .active ? (snap?.profilePercent ?? 100) : 100
             var raises = d.raises.map(\.rawValue)
             if activityPct > 100 { raises.insert(BoostRaise.inactivity.rawValue, at: 0) }

@@ -42,4 +42,27 @@ import Testing
     @Test("A snapshot from before the field reads as available") func olderSnapshot() {
         #expect(lieIn(stepsAvailable: nil))
     }
+
+    @Test("A snapshot is fresh within 30 minutes either side of the clock, and nil clears it") func freshness() throws {
+        // A store of its own, so the host app's monitor and other suites cannot write between a set and a read.
+        let suite = "BoostLieInStepFeedTests.freshness"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = BoostActivityStore(defaults: defaults)
+        let now = Date()
+        var snap = snapshot(now: now, stepsAvailable: true)
+        snap.asleep = true
+        func asleep(writtenAt offset: TimeInterval) -> Bool {
+            snap.updatedAt = now.addingTimeInterval(offset)
+            store.snapshot = snap
+            return store.flags(now: now).asleep
+        }
+        #expect(asleep(writtenAt: -29 * 60))
+        #expect(!asleep(writtenAt: -31 * 60))
+        // The hosted tests run on a fixed earlier clock: the simulator's own snapshot, dated after it, is not fresh.
+        #expect(asleep(writtenAt: 29 * 60))
+        #expect(!asleep(writtenAt: 31 * 60))
+        store.snapshot = nil
+        #expect(store.snapshot == nil)
+    }
 }

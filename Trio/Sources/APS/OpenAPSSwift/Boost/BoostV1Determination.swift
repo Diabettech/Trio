@@ -180,11 +180,11 @@ enum BoostV1Determination {
     ) throws -> Determination {
         guard let currentIob = iobData.first else { throw DeterminationError.missingIob }
 
-        // Activity profile % from the classifier snapshot, fresh-guarded (≤30 min), as the stock
+        // Activity profile % from the classifier snapshot, fresh-guarded (`isFresh`), as the stock
         // Boost path reads it. 100 means none.
         let profilePercent: Double = {
             guard let snap = BoostActivityStore.shared.snapshot,
-                  currentTime.timeIntervalSince(snap.updatedAt) <= 1800 else { return 100 }
+                  snap.isFresh(at: currentTime) else { return 100 }
             return snap.profilePercent
         }()
         let profileScale = profilePercent / 100.0

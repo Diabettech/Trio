@@ -374,9 +374,9 @@ enum BoostV5Adapter {
         guard preferences.boostNightModeEnabled else { return (false, "") }
         // AAPS night-mode sleepActive = autoBySleep && sleepState != AWAKE, so PRE_SLEEP also
         // enables/extends night mode (the proactive pre-warm). This is distinct from the V5
-        // dose-suppression gate, which uses == SLEEPING. Stale snapshot (>30 min) → not active.
+        // dose-suppression gate, which uses == SLEEPING. Stale snapshot (not `isFresh`) → not active.
         let sleepActive = BoostActivityStore.shared.snapshot
-            .map { clock.timeIntervalSince($0.updatedAt) <= 1800 && ($0.sleepState?.state ?? .awake) != .awake } ?? false
+            .map { $0.isFresh(at: clock) && ($0.sleepState?.state ?? .awake) != .awake } ?? false
         let config = NightModeConfig(
             enabled: true,
             startMinute: Int((dbl(preferences.boostNightModeStartHour) ?? 22) * 60),
@@ -499,7 +499,7 @@ enum BoostV5Adapter {
     /// Steps-based sleep-in (lie-in) — the FALSE-AWAKE backstop. In the first `boostSleepInHours` after
     /// night end, 60-min steps below `boostSleepInSteps` ⇒ still lying in even if the HR sleep-state
     /// machine wrongly reported AWAKE; keeps Boost suppressed and (via `nightMode`) applies night-mode
-    /// SMB rules. Requires a FRESH snapshot (≤30 min): without live step data we can't confirm a lie-in,
+    /// SMB rules. Requires a FRESH snapshot (`isFresh`): without live step data we can't confirm a lie-in,
     /// and the HR sleep gate already covers the still-asleep case — so we don't assert one on stale
     /// data. (2026-07-02, mirrors AAPS c94c5c72d6; Trio reads steps from the async snapshot.)
     ///
@@ -510,7 +510,7 @@ enum BoostV5Adapter {
     static func sleepInActive(preferences: Preferences, clock: Date) -> Bool {
         let sleepInMinutes = Int((dbl(preferences.boostSleepInHours) ?? 2.0) * 60)
         guard sleepInMinutes > 0 else { return false }
-        guard let snap = BoostActivityStore.shared.snapshot, clock.timeIntervalSince(snap.updatedAt) <= 1800,
+        guard let snap = BoostActivityStore.shared.snapshot, snap.isFresh(at: clock),
               let steps60 = snap.steps60min,
               // Unread steps are not a person in bed (AAPS StepFeed.sleepInActive).
               snap.stepsAvailable ?? true else { return false }

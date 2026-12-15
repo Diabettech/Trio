@@ -500,7 +500,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // The previous snapshot must be recent: after the app was killed mid-exercise, the first refresh hours
         // later reads the stored "was exercising" flag and opens a window, and a target set then is not for
         // exercise that has just ended.
-        if prefs.boostMode == .active, let prevAt = prev?.updatedAt, now.timeIntervalSince(prevAt) <= 1800,
+        if prefs.boostMode == .active, prev?.isFresh(at: now) ?? false,
            recovery.newState.recoveryWindowEndMs > (prev?.recoveryState?.recoveryWindowEndMs ?? 0),
            recovery.newState.recoveryWindowEndMs > nowMs
         {

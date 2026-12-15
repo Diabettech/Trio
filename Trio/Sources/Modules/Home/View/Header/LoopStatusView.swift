@@ -83,7 +83,7 @@ struct LoopStatusView: View {
                     }
 
                     // Heart rate and steps as Boost last read them (refreshed every few minutes, stale after 30).
-                    if let snap = BoostActivityStore.shared.snapshot, Date().timeIntervalSince(snap.updatedAt) <= 1800 {
+                    if let snap = BoostActivityStore.shared.snapshot, snap.isFresh(at: Date()) {
                         Text("Heart Rate and Steps").bold().padding(.top)
                         ForEach(
                             snap.displayLines(activityPct: record?.isf.activityPct, dosing: record?.mode == "active"),
