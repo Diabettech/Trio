@@ -255,7 +255,10 @@ extension Settings {
             return await context.perform {
                 guard let determination = results.first, let at = determination.deliverAt,
                       let record = BoostRecordStore.shared.record(deliverAt: at) else { return nil }
-                let summary = record.summary(delivered: determination.enacted, mmol: mmol)
+                let summary = record.summary(
+                    delivered: determination.enacted, mmol: mmol,
+                    suspend: BoostRecordStore.shared.suspendLevels(deliverAt: at)
+                )
                 return (at, summary.components(separatedBy: " | "))
             }
         }

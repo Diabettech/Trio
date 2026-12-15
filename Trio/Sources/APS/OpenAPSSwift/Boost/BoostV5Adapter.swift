@@ -516,14 +516,12 @@ enum BoostV5Adapter {
               snap.stepsAvailable ?? true else { return false }
         let configuredEnd = Int((dbl(preferences.boostNightModeEndHour) ?? 7) * 60)
         let nightEnd = snap.effectiveNightEndMin ?? configuredEnd
-        let now = minuteOfDay(clock)
-        guard let window = LieIn.window(configuredEnd: configuredEnd, learnedEnd: nightEnd, sleepInMin: sleepInMinutes),
-              minuteInWrapped(now, window.start, window.end) else { return false }
-        // Minutes since (nightEnd - 90), on the clock; the wake counts if it is no older than that.
-        let sinceGraceStartMin = (now - nightEnd + SleepStateConstants.sleepScheduleToleranceMin + 1440) % 1440
-        let genuineWakeThisMorning = BoostActivityStore.lastGenuineWakeMs >=
-            clock.timeIntervalSince1970 * 1000 - Double(sinceGraceStartMin) * 60000
-        return steps60 < (dbl(preferences.boostSleepInSteps) ?? 250) && !genuineWakeThisMorning
+        return LieIn.active(
+            stepsAvailable: true, nowMs: clock.timeIntervalSince1970 * 1000, nowMinuteOfDay: minuteOfDay(clock),
+            window: LieIn.window(configuredEnd: configuredEnd, learnedEnd: nightEnd, sleepInMin: sleepInMinutes),
+            learnedEnd: nightEnd, steps60: Double(steps60), sleepInSteps: dbl(preferences.boostSleepInSteps) ?? 250,
+            lastWakeMs: BoostActivityStore.lastGenuineWakeMs
+        )
     }
 
     /// Compact telemetry string appended to the determination reason (shadow + active).

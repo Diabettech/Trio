@@ -343,17 +343,10 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         let inBed = sleepSignals.detectorAsleep
         // Morning lie-in, computed locally from this cycle's steps rather than from the stored
         // snapshot (which is the previous cycle's). The window runs from the configured night end to
-        // sleepInHours after the learned one (AAPS 6.4.1, LieIn.window). This is the step count alone, as
-        // the inactivity hold and night-mode SMB rules read it; the failsafe's wake latch is not applied here.
+        // sleepInHours after the learned one (AAPS 6.4.1, LieIn.window).
         let lieInWindow = LieIn.window(
             configuredEnd: configNightEnd, learnedEnd: effectiveNightEnd, sleepInMin: Int(d(prefs.boostSleepInHours) * 60)
         )
-        let lieIn: Bool = {
-            // Unread steps are not a person in bed (AAPS StepFeed.sleepInActive).
-            guard stepsAvailable, let w = lieInWindow,
-                  NightMode.minuteInWindow(now: nowMinute, start: w.start, end: w.end) else { return false }
-            return Double(steps60) < d(prefs.boostSleepInSteps)
-        }()
         // Steps taken inside the window that reach the lie-in setting end the failsafe for the morning
         // (AAPS 6.4.1). Each source is judged at the time its windows end: Health and the pedometer now,
         // the Garmin face at its newest counter reading (up to 12 min old), the watch at its newest minute.
@@ -374,12 +367,22 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 endMs: watchEnd.timeIntervalSince1970 * 1000, steps15: Double(watch[1] ?? 0), steps60: Double(watch[3] ?? 0)
             ))
         }
-        if LieIn.clearedBySteps(
+        // The first steps that clear it set the wake time; later steps do not move it (AAPS 6.4.3).
+        if !LieIn.wokeThisMorning(
+            nowMs: nowMs, nowMinuteOfDay: nowMinute, learnedEnd: effectiveNightEnd,
+            lastWakeMs: BoostActivityStore.lastGenuineWakeMs
+        ), LieIn.clearedBySteps(
             stepsAvailable: stepsAvailable, nowMs: nowMs, nowMinuteOfDay: nowMinute, window: lieInWindow,
             sleepInSteps: d(prefs.boostSleepInSteps), counts: lieInCounts
         ) {
             BoostActivityStore.lastGenuineWakeMs = nowMs
         }
+        // The lie-in as the inactivity hold reads it, ended by a genuine wake as for the gate (AAPS 6.4.3).
+        let lieIn = LieIn.active(
+            stepsAvailable: stepsAvailable, nowMs: nowMs, nowMinuteOfDay: nowMinute, window: lieInWindow,
+            learnedEnd: effectiveNightEnd, steps60: Double(steps60), sleepInSteps: d(prefs.boostSleepInSteps),
+            lastWakeMs: BoostActivityStore.lastGenuineWakeMs
+        )
         // Frozen-HR guard (AAPS 220d747d4d). A run of bit-identical readings across the 15-minute
         // averaging window is a stuck sensor value, not a heartbeat. Trusting a stuck elevated value
         // mis-fires resistance every cycle. Pass 0, which the classifier reads as no HR signal: no

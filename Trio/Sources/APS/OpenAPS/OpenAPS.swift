@@ -1128,12 +1128,13 @@ final class OpenAPS {
                     if !result.decision.primerScaleDebug.isEmpty {
                         det.reason += " primerScale[\(result.decision.primerScaleDebug)];"
                     }
+                } else if v1LowSuspend {
+                    // Named before sleep: a low suspend zeroes the temp, which sleep alone never does (AAPS 6.4.3).
+                    recLimit = BoostRecord.lowSuspendLimit(reason: det.reason)
+                    det.reason += " V6 override skipped (V1 low suspend);"
                 } else if asleep {
                     recLimit = .sleep
                     det.reason += " V6 suppressed (SLEEPING) — base SMB stands;"
-                } else if v1LowSuspend {
-                    recLimit = BoostRecord.lowSuspendLimit(reason: det.reason)
-                    det.reason += " V6 override skipped (V1 low suspend);"
                 } else if !boostActive {
                     recLimit = recClosedBy ?? .nightWindow
                     det.reason += recClosedBy == .highTt
@@ -1207,7 +1208,8 @@ final class OpenAPS {
                     releasedU: recReleasedU,
                     announced: BoostV5Adapter.manualBolusWithinWindow(pumpHistory, clock: clock) || meal.mealCOB > 0
                 ),
-                deliverAt: det.deliverAt ?? clock
+                deliverAt: det.deliverAt ?? clock,
+                suspend: BoostRecord.suspendLevels(reason: det.reason)
             )
             rawDetermination = det
         }

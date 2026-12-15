@@ -70,8 +70,10 @@ struct LoopStatusView: View {
                     if let record {
                         Text("Boost").bold().padding(.top)
                         ForEach(
-                            record.summary(delivered: determination.enacted, mmol: state.units == .mmolL)
-                                .components(separatedBy: " | "),
+                            record.summary(
+                                delivered: determination.enacted, mmol: state.units == .mmolL,
+                                suspend: BoostRecordStore.shared.suspendLevels(deliverAt: determination.deliverAt)
+                            ).components(separatedBy: " | "),
                             id: \.self
                         ) { line in
                             Text(line)

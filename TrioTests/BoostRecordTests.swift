@@ -369,6 +369,57 @@ import Testing
         #expect(r.liveActivityLine(deliveredU: 0)?.dose == "No extra bolus · Low predicted")
     }
 
+    @Test("A low suspend names its lowest forecast and suspend level, as AAPS 6.4.3 does") func suspendLevels() throws {
+        let below = "minPredBG 108, minGuardBG 57 (UAM), IOBpredBG 57; minGuardBG 57 (UAM) < 84lowSuspend=1;  Boost V1 tier NONE"
+        let levels = try #require(BoostRecord.suspendLevels(reason: below))
+        #expect(levels.lowest == 57 && levels.level == 84)
+        #expect(BoostRecord.suspendLevels(reason: "Eventual BG 75 < 100, setting 30m zero temp. lowSuspend=1; ") == nil)
+        let negative = try #require(BoostRecord.suspendLevels(reason: "minGuardBG -12.5 (COB+UAM) < 72.5lowSuspend=1; "))
+        #expect(negative.lowest == -12.5 && negative.level == 72.5)
+
+        var r = record(smb: 0, v1: 0, state: "IDLE", doser: "v1", limit: .lgsThreshold)
+        r.dose.tempRateUh = 0
+        r.limits.lgsThresholdMgdl = 84
+        // The level is the setting: its value is not repeated.
+        #expect(r.summary(delivered: true, mmol: false, suspend: levels).hasPrefix(
+            "Stopped insulin: glucose now or its lowest forecast (57 mg/dL) is below the suspend level 84 mg/dL (setting: Minimum Safety Threshold)."
+        ))
+        // A level from the target: the setting's value is named.
+        #expect(r.summary(delivered: true, mmol: false, suspend: (57, 90)).contains(
+            "below the suspend level 90 mg/dL (setting: Minimum Safety Threshold, 84 mg/dL, or the level from the target)"
+        ))
+        #expect(
+            r.summary(delivered: true, mmol: true, suspend: levels)
+                .contains("(3.2 mmol/L) is below the suspend level 4.7 mmol/L")
+        )
+
+        // The mmol/L upload converts the reason first, which rewrites the suspend line: the levels stored with
+        // the record are used.
+        var det = try #require(Determination(from: #"{"reason":"x","deliverAt":"2026-11-30T15:08:20.000Z"}"#))
+        det.reason = "minGuardBG: 3.2 (UAM) < 84lowSuspend=1; "
+        BoostRecordStore.shared.put(r, deliverAt: try #require(det.deliverAt), suspend: levels)
+        #expect(BoostRecord.suspendLevels(reason: det.reason) == nil)
+        #expect(BoostRecordStore.shared.suspendLevels(deliverAt: det.deliverAt)?.level == 84)
+        #expect(
+            try #require(BoostRecord.withSummary(det, delivered: true, mmol: true)).reason
+                .contains("(3.2 mmol/L) is below the suspend level 4.7 mmol/L")
+        )
+    }
+
+    @Test("The dosing ISF shows only where it differs, and the uploaded oref text drops its sentence") func dosingIsf() throws {
+        var r = record(smb: 1, v1: 2, state: "COMMITTED", doser: "v6", limit: .v6Sizing)
+        r.isf.dosing = 42.43
+        #expect(!r.summary(delivered: true, mmol: false).contains("dosing ISF"))
+        r.isf.dosing = 40.23
+        #expect(r.summary(delivered: true, mmol: false).contains("dosing ISF 40.2"))
+
+        var det = try #require(Determination(from: #"{"reason":"x","deliverAt":"2026-11-30T15:03:20.000Z"}"#))
+        det.reason = "COB: 0, Dev: 12; Dosing sensitivity: 40.23 using current BG; Eventual BG 150 >= 110."
+        BoostRecordStore.shared.put(r, deliverAt: try #require(det.deliverAt))
+        let up = try #require(BoostRecord.withSummary(det, delivered: true, mmol: false)).reason
+        #expect(up.hasSuffix(" || COB: 0, Dev: 12; Eventual BG 150 >= 110."))
+    }
+
     @Test("The heart rate and steps lines say what the activity changed") func activityLines() {
         var snap = BoostActivitySnapshot(
             steps30min: 40, steps60min: 90, latestHeartRate: 71.6, restingHeartRate: 58,

@@ -60,17 +60,13 @@ struct BoostActivitySnapshot: Codable, Sendable {
 final class BoostActivityStore: @unchecked Sendable {
     static let shared = BoostActivityStore()
 
-    /// When the detector last confirmed a wake on steps or HR plus steps. In memory only, as in AAPS,
-    /// so a restart re-arms the lie-in failsafe, which is the cautious direction.
-    private static let wakeLock = NSLock()
-    private static var storedLastGenuineWakeMs: Double = 0
+    /// When the person last got up: steps that cleared the lie-in, or a wake the detector confirmed on steps
+    /// or HR plus steps. Stored, as AAPS 6.4.3 stores boost_last_genuine_wake_ms, so a restart after the
+    /// wake does not bring the morning lie-in back.
+    private static let lastGenuineWakeKey = "boost.lastGenuineWakeMs"
     static var lastGenuineWakeMs: Double {
-        get { wakeLock.lock()
-            defer { wakeLock.unlock() }
-            return storedLastGenuineWakeMs }
-        set { wakeLock.lock()
-            defer { wakeLock.unlock() }
-            storedLastGenuineWakeMs = newValue }
+        get { UserDefaults.standard.double(forKey: lastGenuineWakeKey) }
+        set { UserDefaults.standard.set(newValue, forKey: lastGenuineWakeKey) }
     }
 
     /// The wakes that end a lie-in (AAPS StepFeed GENUINE_STEP_WAKES). A resume burst alone does not
