@@ -63,7 +63,7 @@ extension BoostRecord {
              .v6Sizing: return raised ? "Raised" : nil
         case .trancheHold: return dose.heldU.map { "\(BoostRecordText.units($0)) U held" } ?? "Part held"
         // The phase line already says why Boost is off.
-        case .highTt: return off ? nil : "High temp target"
+        case .highTt: return off ? nil : "High target"
         case .lieIn,
              .nightMode,
              .nightWindow,

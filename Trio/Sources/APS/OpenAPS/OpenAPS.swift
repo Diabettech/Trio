@@ -839,7 +839,12 @@ final class OpenAPS {
                 // high temp target unless allowed. The V1 engine evaluated the same gate this cycle
                 // (BoostV1Determination.boostActive); its value is used so the two cannot disagree.
                 let v1Gate = det.boostV1.map { ($0.boostActive, $0.sleepInActive, $0.gateClosedBy) }
-                    ?? BoostV1Determination.boostActive(profile: profile, preferences: preferences, clock: clock)
+                    ?? BoostV1Determination.boostActive(
+                        profile: profile,
+                        preferences: preferences,
+                        trioCustomOrefVariables: trioCustomOrefVariables,
+                        clock: clock
+                    )
                 let sleepInActive = v1Gate.1
                 let boostActive = v1Gate.0
                 // V1 zero-temped for a low this cycle: leave the cycle to it, so no meal-state SMB
@@ -1132,7 +1137,7 @@ final class OpenAPS {
                 } else if !boostActive {
                     recLimit = recClosedBy ?? .nightWindow
                     det.reason += recClosedBy == .highTt
-                        ? " V6 override skipped (Boost inactive: high temp target) — base SMB stands;"
+                        ? " V6 override skipped (Boost inactive: high temp or override target) — base SMB stands;"
                         : sleepInActive
                         ? " V6 override skipped (Boost inactive: morning lie-in) — base SMB stands;"
                         : " V6 override skipped (Boost inactive: night/sleep period) — base SMB stands;"

@@ -111,17 +111,25 @@ enum BoostV1Determination {
 
     /// The Boost gate (AAPS calculateBoostActivity's boostActive): closed in the night window or
     /// night/sleep period, while SLEEPING under V6, under a high temp target unless allowed, and in
-    /// a step-confirmed morning lie-in.
+    /// a step-confirmed morning lie-in. An override's target counts as a temp target here (a Trio
+    /// addition, owner's decision 13 Dec 2026: AAPS has no override target), taking the temp
+    /// target's place when no temp target is set, as it does for the engine's targets.
     static func boostActive(
         profile: Profile,
         preferences: Preferences,
+        trioCustomOrefVariables: TrioCustomOrefVariables,
         clock: Date
     ) -> (active: Bool, sleepIn: Bool, closedBy: BoostLimit?) {
         let gateReason = BoostV5Adapter.boostGateClosedBy(preferences: preferences, clock: clock)
         var highTt = false
-        if gateReason == nil, profile.temptargetSet ?? false, !preferences.boostAllowWithHighTt {
-            let tt = ((profile.minBg ?? 100) + (profile.maxBg ?? profile.minBg ?? 100)) / 2
-            highTt = tt > preferences.boostDynIsfNormalTarget
+        if gateReason == nil, !preferences.boostAllowWithHighTt {
+            let overrideTarget = trioCustomOrefVariables.overrideTarget
+            if profile.temptargetSet ?? false {
+                let tt = ((profile.minBg ?? 100) + (profile.maxBg ?? profile.minBg ?? 100)) / 2
+                highTt = tt > preferences.boostDynIsfNormalTarget
+            } else if trioCustomOrefVariables.useOverride, overrideTarget != 0, overrideTarget != 6 {
+                highTt = overrideTarget > preferences.boostDynIsfNormalTarget
+            }
         }
         let sleepIn = BoostV5Adapter.sleepInActive(preferences: preferences, clock: clock)
         let closedBy = gateClosedBy(gateReason: gateReason, highTt: highTt, sleepIn: sleepIn)
@@ -213,7 +221,12 @@ enum BoostV1Determination {
             uamMinutes = trioCustomOrefVariables.uamMinutes
         }
 
-        let gate = boostActive(profile: profile, preferences: preferences, clock: currentTime)
+        let gate = boostActive(
+            profile: profile,
+            preferences: preferences,
+            trioCustomOrefVariables: trioCustomOrefVariables,
+            clock: currentTime
+        )
 
         // Post-exercise recovery scales the bolus cap and the boost scale (AAPS boost_bolus and
         // boost_scale while now < recoveryWindowEnd).

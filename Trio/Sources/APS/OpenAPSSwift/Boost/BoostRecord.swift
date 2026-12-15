@@ -124,7 +124,7 @@ enum BoostLimit: String, CaseIterable {
         case .nightWindow: return "night window"
         case .sleep: return "asleep"
         case .lieIn: return "lie-in"
-        case .highTt: return "high temp target"
+        case .highTt: return "high temp or override target"
         default: return rawValue.replacingOccurrences(of: "_", with: " ")
         }
     }
@@ -172,7 +172,7 @@ enum BoostLimit: String, CaseIterable {
         case .lieIn,
              .nightWindow,
              .sleep: return "Night or sleep rules"
-        case .highTt: return "A high temp target has switched Boost off"
+        case .highTt: return "A high temp or override target has switched Boost off"
         case .smbOff: return "Microboluses are off"
         case .nightMode: return "Night mode"
         case .smbInterval: return "Too soon after the last bolus"
@@ -204,9 +204,14 @@ enum BoostRecordText {
 }
 
 extension BoostRecord {
-    /// The phase in words, from V6's state, or night rules when V1 doses because V6 stood aside.
-    static func phaseWords(state: String?, doser: String) -> String {
-        if doser == "v1", state != nil { return "Night or sleep rules (standard dosing)" }
+    /// The phase in words, from V6's state, or why Boost is off when its gate is closed. Keyed on the gate,
+    /// as AAPS's BoostRecord.phaseWords is: V1 also doses on open-gate cycles where V6 stands aside for a low suspend.
+    static func phaseWords(state: String?, gateOpen: Bool, closedBy: String?) -> String {
+        if !gateOpen {
+            return closedBy == BoostLimit.highTt.rawValue
+                ? "Boost off for a high temp or override target (standard dosing)"
+                : "Night or sleep rules (standard dosing)"
+        }
         switch state {
         case "IDLE": return "No meal seen"
         case "OBSERVING": return "Watching a rise"
@@ -282,7 +287,7 @@ extension BoostRecord {
         }
         let verb = delivered ? "Gave" : "Proposes"
         let limit = BoostLimit(rawValue: dose.limitedBy) ?? .none
-        let phase = BoostRecord.phaseWords(state: meal?.state, doser: dose.doser)
+        let phase = BoostRecord.phaseWords(state: meal?.state, gateOpen: gate.open, closedBy: gate.closedBy)
         var why = limit.words(
             limitU: dose.limitU,
             lgsThreshold: limits.lgsThresholdMgdl.map { g($0) + (mmol ? " mmol/L" : " mg/dL") }

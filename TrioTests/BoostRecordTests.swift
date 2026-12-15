@@ -143,8 +143,9 @@ import Testing
     }
 
     @Test("No SMB says why, and V1 dosing at night is not called a meal phase") func summaryNoSmb() {
-        let s = record(smb: 0, v1: 0.3, state: "IDLE", doser: "v1", limit: .nightMode)
-            .summary(delivered: true, mmol: false)
+        var night = record(smb: 0, v1: 0.3, state: "IDLE", doser: "v1", limit: .nightMode)
+        night.gate = .init(open: false, closedBy: BoostLimit.nightWindow.rawValue, lieIn: false, postRescue: false)
+        let s = night.summary(delivered: true, mmol: false)
         #expect(
             s
                 .hasPrefix(
@@ -152,6 +153,21 @@ import Testing
                 )
         )
         #expect(!s.contains("standard dose would be"))
+    }
+
+    @Test(
+        "The phase names a closed gate, and a daytime V1 low suspend keeps the meal phase, as in user R's 11:04 cycle"
+    ) func phaseFollowsGate() {
+        let day = record(smb: 0, v1: 0, state: "IDLE", doser: "v1", limit: .lowSuspend)
+            .summary(delivered: true, mmol: false)
+        #expect(!day.contains("Night or sleep rules"))
+        #expect(day.contains("No meal seen"))
+        var highTarget = record(smb: 0, v1: 0, state: "IDLE", doser: "v1", limit: .v6Sizing)
+        highTarget.gate = .init(open: false, closedBy: BoostLimit.highTt.rawValue, lieIn: false, postRescue: false)
+        #expect(
+            highTarget.summary(delivered: true, mmol: false)
+                .contains("Boost off for a high temp or override target (standard dosing)")
+        )
     }
 
     @Test("The store finds a record by deliverAt to the millisecond and keeps the newest 24") func store() {
@@ -171,7 +187,7 @@ import Testing
         #expect(BoostV1Determination.gateClosedBy(gateReason: nil, highTt: false, sleepIn: false) == nil)
     }
 
-    @Test("A high temp target closes the gate unless Boost is allowed with one") func highTempTargetGate() throws {
+    @Test("A high temp or override target closes the gate unless Boost is allowed with one") func highTempTargetGate() throws {
         var profile = Profile()
         profile.temptargetSet = true
         profile.minBg = 150
@@ -180,9 +196,41 @@ import Testing
         preferences.boostDynIsfNormalTarget = 99
         // Midday, outside the default night window
         let noon = try #require(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
-        #expect(BoostV1Determination.boostActive(profile: profile, preferences: preferences, clock: noon).closedBy == .highTt)
+        let noOverride = overrideVariables(useOverride: false, target: 0)
+        func closedBy(_ vars: TrioCustomOrefVariables) -> BoostLimit? {
+            BoostV1Determination.boostActive(
+                profile: profile, preferences: preferences, trioCustomOrefVariables: vars, clock: noon
+            ).closedBy
+        }
+        #expect(closedBy(noOverride) == .highTt)
         preferences.boostAllowWithHighTt = true
-        #expect(BoostV1Determination.boostActive(profile: profile, preferences: preferences, clock: noon).closedBy != .highTt)
+        #expect(closedBy(noOverride) != .highTt)
+
+        // An override's target counts as a temp target when none is set.
+        profile.temptargetSet = false
+        profile.minBg = 99
+        profile.maxBg = 99
+        preferences.boostAllowWithHighTt = false
+        #expect(closedBy(noOverride) != .highTt)
+        #expect(closedBy(overrideVariables(useOverride: true, target: 150)) == .highTt)
+        #expect(closedBy(overrideVariables(useOverride: true, target: 99)) != .highTt)
+        #expect(closedBy(overrideVariables(useOverride: false, target: 150)) != .highTt)
+        preferences.boostAllowWithHighTt = true
+        #expect(closedBy(overrideVariables(useOverride: true, target: 150)) != .highTt)
+
+        // A set temp target decides, as in the engine's targets: a low one with a high override stays open.
+        profile.temptargetSet = true
+        preferences.boostAllowWithHighTt = false
+        #expect(closedBy(overrideVariables(useOverride: true, target: 150)) != .highTt)
+    }
+
+    private func overrideVariables(useOverride: Bool, target: Decimal) -> TrioCustomOrefVariables {
+        TrioCustomOrefVariables(
+            average_total_data: 0, weightedAverage: 0, currentTDD: 0, past2hoursAverage: 0, date: Date(),
+            overridePercentage: 100, useOverride: useOverride, duration: 0, unlimited: true, overrideTarget: target,
+            smbIsOff: false, advancedSettings: false, isfAndCr: false, isf: false, cr: false,
+            smbIsScheduledOff: false, start: 0, end: 0, smbMinutes: 30, uamMinutes: 30
+        )
     }
 
     @Test("The gate's reason is nil exactly when BoostGate.isOpen, named in AAPS's order") func gateReason() {

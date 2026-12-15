@@ -532,7 +532,7 @@ private enum BoostSettingInfo {
     static let boostMaxIob =
         "The most insulin on board at which Boost may still add an SMB. Boost uses this or your max IOB, whichever is lower, so at the default of 12 U it uses your max IOB and follows it when it changes. Set a lower value to hold Boost below max IOB. Default: 12 U. Range 0.1–12 U."
     static let allowWithHighTt =
-        "Allow Boost when a high temp target is active (exercise). Off: a temp target above High temp target above (under Advanced) switches off Boost's tiers and V6, leaving the regular oref1 SMB on Trio's ISF. On: Boost's tiers and V6 keep dosing under that target. Default: off."
+        "Allow Boost when a high temp target is active (exercise). Off: a temp target, or an override's target, above High temp target above (under Advanced) switches off Boost's tiers and V6, leaving the regular oref1 SMB on Trio's ISF. On: Boost's tiers and V6 keep dosing under that target. Default: off."
     static let sensitivity =
         "Scales the per-cycle insulin (aggression) budget. 1.0 = default; below 1.0 for sensitive users, above for resistant. Range 0.8–1.2."
     static let confirmedCap = "Hard upper limit on the confirmed meal SMB. Default: 2.5 U"
@@ -561,7 +561,7 @@ private enum BoostSettingInfo {
     static let postRescueTrial =
         "Within-user trial. On randomised treatment days the post-rescue rebound guard is capped at 60% and applies across the whole window instead of switching off above 170 mg/dL. Neither arm can deliver more insulin than the current behaviour. Leave OFF unless you are enrolled."
     static let normalTarget =
-        "A temp target above this switches Boost off. Default: 99 mg/dL"
+        "A temp target, or an override's target, above this switches Boost off. Default: 99 mg/dL"
     static let nightStart = "Start of the Night Mode window (hour, 24h). Default: 22"
     static let nightEnd =
         "End of the Night Mode window (hour, 24h), in the phone's time zone. Night mode can continue after this for up to Sleep-in Hours while the step count stays low. Default: 7"
