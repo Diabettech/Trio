@@ -93,6 +93,18 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         }
     }
 
+    /// The running override's target in mg/dL, as the loop reads it (the newest enabled override; 0 and 6 mean it
+    /// sets no target), or nil. A failed read gives nil, which leaves the raise to the other rules.
+    private func activeOverrideTargetMgdl() async -> Double? {
+        guard let id = (try? await overrideStorage.fetchLatestActiveOverride()) ?? nil else { return nil }
+        let context = CoreDataStack.shared.newTaskContext()
+        return await context.perform {
+            guard let override = try? context.existingObject(with: id) as? OverrideStored, override.enabled,
+                  let target = override.target?.doubleValue, target != 0, target != 6 else { return nil }
+            return target
+        }
+    }
+
     /// Sets Boost's post-exercise recovery temp target through the same store and file the Adjustments screen uses,
     /// and stores its start so the loop can tell it from one the person sets later.
     private func setBoostRecoveryTarget(startMs: Double, endMs: Double, targetMgdl: Double) async {
@@ -436,19 +448,34 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // it says; only the inactivity raise, which adds insulin, needs it open.
         // The raise stays closed under Boost's own recovery target (AAPS 6.4.0) and, since 6.4.4, for the whole
         // recovery window and on the cycle an exercise bout ends, read from the last cycle's state.
+        let runningTempTarget = tempTargetsStorage.current()
+        let ownRecoveryTt = RecoveryTarget.boostOwnActive(
+            recoveryEnabled: prefs.boostPostExerciseEnabled, nowMs: nowMs,
+            windowEndMs: prev?.recoveryState?.recoveryWindowEndMs ?? 0,
+            activeTtStartMs: runningTempTarget.map { $0.createdAt.timeIntervalSince1970 * 1000 },
+            boostTtStartMs: BoostActivityStore.boostRecoveryTtStartMs
+        )
+        // A high temp or override target switches Boost off, and with it the raise, as AAPS closes boostActive
+        // before the classifier. Until 15 December 2026 the monitor did not apply the high-target rule, so the
+        // raise could apply under a person's own high target while Boost's tiers were off.
+        let overrideTargetMgdl = await activeOverrideTargetMgdl()
+        let highTarget = BoostGate.highTargetClosesBoost(
+            allowWithHighTt: prefs.boostAllowWithHighTt,
+            tempTargetMgdl: runningTempTarget.flatMap { tt in
+                tt.targetTop.map { d(($0 + (tt.targetBottom ?? $0)) / 2) }
+            },
+            overrideTargetMgdl: overrideTargetMgdl,
+            normalTargetMgdl: d(prefs.boostDynIsfNormalTarget),
+            boostRecoveryTt: ownRecoveryTt
+        )
         let raiseGateOpen = RecoveryTarget.inactivityRaiseGateOpen(
             boostActive: BoostGate.isOpen(
                 nightSleepPeriod: sleepSignals.nightSleepPeriod,
                 inNightWindow: inNightWindow,
                 v6Active: prefs.boostMode == .active,
                 detectorSleeping: sleepSignals.detectorSleeping
-            ) && !lieIn,
-            boostRecoveryTt: RecoveryTarget.boostOwnActive(
-                recoveryEnabled: prefs.boostPostExerciseEnabled, nowMs: nowMs,
-                windowEndMs: prev?.recoveryState?.recoveryWindowEndMs ?? 0,
-                activeTtStartMs: tempTargetsStorage.current().map { $0.createdAt.timeIntervalSince1970 * 1000 },
-                boostTtStartMs: BoostActivityStore.boostRecoveryTtStartMs
-            ),
+            ) && !lieIn && !highTarget,
+            boostRecoveryTt: ownRecoveryTt,
             recoveryEnabled: prefs.boostPostExerciseEnabled,
             recoveryWindowEndMs: prev?.recoveryState?.recoveryWindowEndMs ?? 0,
             boutRunning: prev?.recoveryState?.wasExerciseActive ?? false,

@@ -108,16 +108,21 @@ enum BoostV1Determination {
     ) -> (active: Bool, sleepIn: Bool, closedBy: BoostLimit?) {
         let gateReason = BoostV5Adapter.boostGateClosedBy(preferences: preferences, clock: clock)
         var highTt = false
-        if gateReason == nil, !preferences.boostAllowWithHighTt {
-            let overrideTarget = trioCustomOrefVariables.overrideTarget
-            if profile.temptargetSet ?? false {
-                let tt = ((profile.minBg ?? 100) + (profile.maxBg ?? profile.minBg ?? 100)) / 2
+        if gateReason == nil {
+            let overrideTarget: Decimal = trioCustomOrefVariables.overrideTarget
+            let tempTargetSet = profile.temptargetSet ?? false
+            let tempTarget: Decimal = ((profile.minBg ?? 100) + (profile.maxBg ?? profile.minBg ?? 100)) / 2
+            let normalTarget: Decimal = preferences.boostDynIsfNormalTarget
+            let overrideCounts = trioCustomOrefVariables.useOverride && overrideTarget != 0 && overrideTarget != 6
+            highTt = BoostGate.highTargetClosesBoost(
+                allowWithHighTt: preferences.boostAllowWithHighTt,
+                tempTargetMgdl: tempTargetSet ? (tempTarget as NSDecimalNumber).doubleValue : nil,
+                overrideTargetMgdl: overrideCounts ? (overrideTarget as NSDecimalNumber).doubleValue : nil,
+                normalTargetMgdl: (normalTarget as NSDecimalNumber).doubleValue,
                 // Boost's own recovery target keeps Boost on (AAPS 6.4.0 highTtSwitchesBoostOff).
-                highTt = tt > preferences.boostDynIsfNormalTarget
-                    && !boostRecoveryTtActive(profile: profile, preferences: preferences, clock: clock)
-            } else if trioCustomOrefVariables.useOverride, overrideTarget != 0, overrideTarget != 6 {
-                highTt = overrideTarget > preferences.boostDynIsfNormalTarget
-            }
+                boostRecoveryTt: tempTargetSet
+                    && boostRecoveryTtActive(profile: profile, preferences: preferences, clock: clock)
+            )
         }
         let sleepIn = BoostV5Adapter.sleepInActive(preferences: preferences, clock: clock)
         let closedBy = gateClosedBy(gateReason: gateReason, highTt: highTt, sleepIn: sleepIn)

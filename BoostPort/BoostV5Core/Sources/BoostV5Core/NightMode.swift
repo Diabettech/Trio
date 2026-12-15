@@ -264,6 +264,21 @@ public enum BoostGate {
         !nightSleepPeriod && !inNightWindow && !(v6Active && detectorSleeping)
     }
 
+    /// Whether a high target switches Boost off (AAPS highTtSwitchesBoostOff): a temp target above the normal
+    /// target, with Allow Boost with High Temp Targets off, unless it is Boost's own post-exercise recovery
+    /// target. An override's target counts the same way when no temp target is set (a Trio addition, owner's
+    /// decision 13 December 2026: AAPS has no override target); a set temp target decides over the override, as
+    /// it does for the engine's targets. One rule for the Boost gate and for the inactivity raise, which AAPS
+    /// closes with the gate.
+    public static func highTargetClosesBoost(
+        allowWithHighTt: Bool, tempTargetMgdl: Double?, overrideTargetMgdl: Double?, normalTargetMgdl: Double,
+        boostRecoveryTt: Bool
+    ) -> Bool {
+        guard !allowWithHighTt else { return false }
+        if let tempTargetMgdl { return tempTargetMgdl > normalTargetMgdl && !boostRecoveryTt }
+        return overrideTargetMgdl.map { $0 > normalTargetMgdl } ?? false
+    }
+
     /// The sleep signals the gate and the inactivity exclusion use, after the boundary-exit hold.
     public struct SleepSignals: Equatable, Sendable {
         /// SLEEPING, or inside the hold.
