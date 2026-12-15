@@ -7,7 +7,9 @@ import XCTest
 /// The cases and the Kotlin outputs come from tim2000s/trio-boost-v1-parity: gen_cases.py draws the
 /// inputs and run_kotlin.sh runs the AAPS engine over them. Point BOOST_V1_PARITY_DIR at a directory
 /// holding cases.jsonl and kotlin_out.jsonl, or place them in Fixtures/v1parity; without them the
-/// test skips, as the other replay suites do. Every RT field the engine sets is compared, each
+/// test skips, as the other replay suites do. kotlin_out.jsonl must be the output of the Kotlin the
+/// engine is synced to: since 15 December 2026 that is Boost 6.4.4, which the harness writes as
+/// kotlin_out_644.jsonl beside each case file (its README gives the symlinked directory to use). Every RT field the engine sets is compared, each
 /// number to 1e-9 and each prediction series exactly. Reason strings are not compared.
 final class BoostV1ParityTests: XCTestCase {
     private func fixtureDir() -> URL? {
@@ -77,7 +79,10 @@ final class BoostV1ParityTests: XCTestCase {
             boostActive: bool(p, "boostActive"), profileSwitch: int(p, "profileSwitch"), boostBolus: dbl(p, "boostBolus"),
             boostMaxIOB: dbl(p, "boostMaxIOB"), boostInsulinReq: dbl(p, "boostInsulinReq"), boostScale: dbl(p, "boostScale"),
             boostPercentScale: dbl(p, "boostPercentScale"), enableBoostPercentScale: bool(p, "enableBoostPercentScale"),
-            enableCircadianISF: bool(p, "enableCircadianISF"), recentLowBG: dbl(p, "recentLowBG"),
+            // AAPS removed Circadian ISF from the engine in 6.4.0 (a558eb1d0f), and Trio's app always passes it
+            // off. The cases still draw it, so it is read as off here; the Swift engine's circadian branch is
+            // not reachable from the app and is not compared.
+            enableCircadianISF: false, recentLowBG: dbl(p, "recentLowBG"),
             dynIsfMode: bool(p, "dynIsfMode")
         )
         return V1Inputs(
@@ -129,18 +134,9 @@ final class BoostV1ParityTests: XCTestCase {
         var examples: [String] = []
         var tiers: [String: Int] = [:]
         var errorsBoth = 0
-        var trialCases = 0
         for (c, k) in zip(cases, kotlin) {
             let id = int(c, "id")
             XCTAssertEqual(int(k, "id"), id)
-            // The post-rescue tight-ramp trial was removed from the engine in Boost 6.4.4. A third of the cases
-            // were drawn with its cap set, and their Kotlin outputs include it, so they are left out until the
-            // harness is run again on the 6.4.4 Kotlin. On 15 December 2026 the engine without the trial gave
-            // the same output as the engine with the cap off on all 60,000 cases of both sets.
-            if dblN(c, "postRescueTightRampCap") != nil {
-                trialCases += 1
-                continue
-            }
             let swift: V1Result
             do {
                 swift = try BoostV1Engine.determineBasal(inputs(c, calendar: calendar))
@@ -206,7 +202,6 @@ final class BoostV1ParityTests: XCTestCase {
             if swift.fastCarbProtection != bool(k, "fastCarbProtection") { mismatches["fastCarbProtection", default: 0] += 1 }
             if swift.mlG3ReleaseSource != (k["mlG3ReleaseSource"] as? String) { mismatches["mlG3ReleaseSource", default: 0] += 1 }
         }
-        print("V1 parity: \(trialCases) cases drawn with the removed trial cap left out")
         print("V1 parity: \(cases.count) cases, both threw on \(errorsBoth), tiers \(tiers.sorted { $0.key < $1.key })")
         print("V1 parity mismatches by field: \(mismatches.sorted { $0.key < $1.key })")
         examples.forEach { print("  " + $0) }
