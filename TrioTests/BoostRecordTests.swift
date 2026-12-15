@@ -224,6 +224,51 @@ import Testing
         #expect(closedBy(overrideVariables(useOverride: true, target: 150)) != .highTt)
     }
 
+    @Test("Boost's own recovery target keeps Boost on and allows SMB; a target the person set does not") func recoveryTarget()
+        throws
+    {
+        let noon = try #require(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
+        let startMs = (noon.timeIntervalSince1970 - 600) * 1000
+        let saved = (BoostActivityStore.shared.snapshot, BoostActivityStore.boostRecoveryTtStartMs)
+        defer {
+            BoostActivityStore.shared.snapshot = saved.0
+            BoostActivityStore.boostRecoveryTtStartMs = saved.1
+        }
+        var snap = BoostActivitySnapshot(
+            steps30min: 500, steps60min: 1000, latestHeartRate: 0, restingHeartRate: 0,
+            exerciseActive: false, inPostExerciseWindow: true, asleep: false,
+            exerciseState: "normal", profilePercent: 100, targetBgMgdl: nil, updatedAt: noon
+        )
+        snap.recoveryState = RecoveryState(recoveryWindowEndMs: startMs + 7_200_000, activeRecoveryScale: 0.5)
+        BoostActivityStore.shared.snapshot = snap
+        BoostActivityStore.boostRecoveryTtStartMs = startMs
+
+        var profile = Profile()
+        profile.temptargetSet = true
+        profile.minBg = 144
+        profile.maxBg = 144
+        profile.boostTempTargetStartMs = startMs
+        var preferences = Preferences()
+        preferences.boostDynIsfNormalTarget = 99
+        preferences.boostPostExerciseEnabled = true
+        let vars = overrideVariables(useOverride: false, target: 0)
+        func closedBy() -> BoostLimit? {
+            BoostV1Determination.boostActive(
+                profile: profile, preferences: preferences, trioCustomOrefVariables: vars, clock: noon
+            ).closedBy
+        }
+        #expect(BoostV1Determination.boostRecoveryTtActive(profile: profile, preferences: preferences, clock: noon))
+        #expect(closedBy() != .highTt)
+        // A target the person set later is theirs: it switches Boost off as before.
+        profile.boostTempTargetStartMs = startMs + 300_000
+        #expect(!BoostV1Determination.boostRecoveryTtActive(profile: profile, preferences: preferences, clock: noon))
+        #expect(closedBy() == .highTt)
+        // Recovery switched off: Boost's own target no longer counts either.
+        profile.boostTempTargetStartMs = startMs
+        preferences.boostPostExerciseEnabled = false
+        #expect(closedBy() == .highTt)
+    }
+
     private func overrideVariables(useOverride: Bool, target: Decimal) -> TrioCustomOrefVariables {
         TrioCustomOrefVariables(
             average_total_data: 0, weightedAverage: 0, currentTDD: 0, past2hoursAverage: 0, date: Date(),
@@ -258,6 +303,7 @@ import Testing
         #expect(hold(.smbOff, fromDose: false) == .smbOff) // SMB off by a temp target: the hold did not decide it
         #expect(hold(.nightMode) == .nightMode)
         #expect(hold(.smbInterval) == .smbInterval)
+        #expect(hold(.recoveryTt) == .recoveryTt) // the recovery cap cut the dose after the hold, as AAPS names it
         #expect(BoostRecord.withTrancheHold(.v6Sizing, fromDose: true, trancheRan: true, confirmed: true, heldU: 0) == .v6Sizing)
         #expect(
             BoostRecord
@@ -330,6 +376,10 @@ import Testing
                 "The hourly SMB limit of 8.00 U reached (setting: Cumulative SMB cap / 60 min (U))"
         )
         #expect(BoostLimit.nightMode.words(limitU: nil) == "Night mode (setting: Boost Night Mode)")
+        #expect(
+            BoostLimit.recoveryTt.words(limitU: 1.2) ==
+                "The limit of 1.20 U under Boost's post-exercise recovery target (settings: SMB scale and Boost Bolus Cap (U))"
+        )
         #expect(
             BoostLimit.lgsThreshold.words(limitU: nil, lgsThreshold: "84") ==
                 "Glucose below or predicted below the suspend level (setting: Minimum Safety Threshold, 84, or higher from the target)"

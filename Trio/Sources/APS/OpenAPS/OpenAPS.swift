@@ -1174,6 +1174,42 @@ final class OpenAPS {
                     det.units = 0
                     det.reason += " nightMode(SMB suppressed)"
                 }
+                // Boost's own post-exercise recovery target (AAPS 6.4.0 recoveryTtSmbCap and recoveryTtRateCap):
+                // every SMB, V1 tiers and V6 alike, is held to the Boost bolus cap times the recovery scale, and
+                // the part of a temp basal above the current basal is scaled, which covers Boost's high temp
+                // and the primer given as a temp basal.
+                if BoostV1Determination.boostRecoveryTtActive(profile: profile, preferences: preferences, clock: clock),
+                   let scale = BoostActivityStore.shared.snapshot?.recoveryState?.activeRecoveryScale
+                {
+                    det.reason += " recTT=1;"
+                    let capU = RecoveryTarget.smbCapU(
+                        boostBolusU: (preferences.boostBolus as NSDecimalNumber).doubleValue, recoveryScale: scale,
+                        bolusIncrement: (profile.bolusIncrement as NSDecimalNumber).doubleValue
+                    )
+                    if let units = det.units, (units as NSDecimalNumber).doubleValue > capU {
+                        det.reason += " recTTcap=\(units)>\(String(format: "%.3f", capU));"
+                        recLimit = .recoveryTt
+                        recLimitU = capU
+                        // capU is already floored to the bolus step; three places keep a 0.025 U step exact.
+                        det.units = Decimal(capU).rounded(toPlaces: 3)
+                    }
+                    // Measured from the basal V1 was given, override and activity profile applied (AAPS current_basal).
+                    if let rate = det.rate, let basal = det.boostV1?.currentBasal {
+                        let scaled = RecoveryTarget.rate(
+                            (rate as NSDecimalNumber).doubleValue, currentBasal: basal, recoveryScale: scale
+                        )
+                        if abs(scaled - (rate as NSDecimalNumber).doubleValue) > 1E-9 {
+                            det.reason += " recTTrate=\(String(format: "%.2f", (rate as NSDecimalNumber).doubleValue))" +
+                                ">\(String(format: "%.2f", scaled));"
+                            det.rate = Decimal(scaled).rounded(toPlaces: 2)
+                            // A capped temp with no SMB is named too (AAPS limit("recovery_tt")).
+                            if (det.units ?? 0) <= 0 {
+                                recLimit = .recoveryTt
+                                recLimitU = nil
+                            }
+                        }
+                    }
+                }
                 // AAPS LoopPlugin's check for multiple SMBs, applied last as AAPS applies it after the
                 // APS returns: withhold any SMB while the newest bolus is younger than the interval
                 // (clamped 1...10 min as stock clamps it). The stock path keeps its own check.

@@ -45,6 +45,9 @@ struct BoostV1Telemetry: Equatable {
     var cumulativeCapReached: Bool
     var recentSmbVolume60Min: Double
     var timeSinceLastSmbMin: Double
+    /// The current basal V1 was given (override and activity profile applied, AAPS current_basal), which the
+    /// recovery-target cap on a high temp measures from.
+    var currentBasal: Double
 }
 
 /// Runs AAPS's V1 Boost engine (BoostV1Engine, a parity-checked port of DetermineBasalBoost) as the
@@ -126,7 +129,9 @@ enum BoostV1Determination {
             let overrideTarget = trioCustomOrefVariables.overrideTarget
             if profile.temptargetSet ?? false {
                 let tt = ((profile.minBg ?? 100) + (profile.maxBg ?? profile.minBg ?? 100)) / 2
+                // Boost's own recovery target keeps Boost on (AAPS 6.4.0 highTtSwitchesBoostOff).
                 highTt = tt > preferences.boostDynIsfNormalTarget
+                    && !boostRecoveryTtActive(profile: profile, preferences: preferences, clock: clock)
             } else if trioCustomOrefVariables.useOverride, overrideTarget != 0, overrideTarget != 6 {
                 highTt = overrideTarget > preferences.boostDynIsfNormalTarget
             }
@@ -134,6 +139,19 @@ enum BoostV1Determination {
         let sleepIn = BoostV5Adapter.sleepInActive(preferences: preferences, clock: clock)
         let closedBy = gateClosedBy(gateReason: gateReason, highTt: highTt, sleepIn: sleepIn)
         return (closedBy == nil, sleepIn, closedBy)
+    }
+
+    /// Whether Boost's own post-exercise recovery target is the running temp target, inside its window (AAPS 6.4.0
+    /// boostRecoveryTtActive). While it is, Boost stays on, SMB is allowed while the gate is open, and every SMB and
+    /// high temp is held to the recovery scale (OpenAPS); the inactivity raise stays closed (BoostActivityMonitor).
+    static func boostRecoveryTtActive(profile: Profile, preferences: Preferences, clock: Date) -> Bool {
+        RecoveryTarget.boostOwnActive(
+            recoveryEnabled: preferences.boostPostExerciseEnabled,
+            nowMs: clock.timeIntervalSince1970 * 1000,
+            windowEndMs: BoostActivityStore.shared.snapshot?.recoveryState?.recoveryWindowEndMs ?? 0,
+            activeTtStartMs: (profile.temptargetSet ?? false) ? profile.boostTempTargetStartMs : nil,
+            boostTtStartMs: BoostActivityStore.boostRecoveryTtStartMs
+        )
     }
 
     /// What closed the Boost gate, named in the order AAPS names it: the night window or sleep (`gateReason`),
@@ -262,7 +280,9 @@ enum BoostV1Determination {
             smbInterval: Int(dbl(profile.smbInterval)),
             enableSMBWithCOB: profile.enableSMBWithCOB,
             enableSMBWithTemptarget: profile.enableSMBWithTemptarget,
-            allowSMBWithHighTemptarget: profile.allowSMBWithHighTemptarget,
+            // Boost's own recovery target allows SMB, only while the gate is open (AAPS smbAllowedWithHighTt).
+            allowSMBWithHighTemptarget: profile.allowSMBWithHighTemptarget
+                || (gate.active && boostRecoveryTtActive(profile: profile, preferences: preferences, clock: currentTime)),
             enableSMBAlways: profile.enableSMBAlways,
             enableSMBAfterCarbs: profile.enableSMBAfterCarbs,
             maxSMBBasalMinutes: Int(dbl(smbMinutes)),
@@ -412,7 +432,8 @@ enum BoostV1Determination {
             gateClosedBy: gate.closedBy,
             cumulativeCapReached: cumulativeCap > 0 && context.recentSmbVolume60Min >= cumulativeCap,
             recentSmbVolume60Min: context.recentSmbVolume60Min,
-            timeSinceLastSmbMin: context.timeSinceLastSmbMin
+            timeSinceLastSmbMin: context.timeSinceLastSmbMin,
+            currentBasal: currentBasal
         )
         debug(
             .algorithm,

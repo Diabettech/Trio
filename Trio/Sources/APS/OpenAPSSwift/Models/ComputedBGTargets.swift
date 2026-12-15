@@ -33,6 +33,9 @@ struct ComputedBGTargets: Codable {
     /// serialized as part of the targets blob); set in `Targets.lookup` and surfaced onto
     /// `Profile.boostBaseTargetMgdl` (which IS serialized) by `ProfileGenerator`.
     var baseProfileTargetMgdl: Decimal? = nil
+    /// Boost: when the temp target applied in `Targets.lookup` started, so Boost can tell its own post-exercise
+    /// recovery target from one the person set. Transient, as `baseProfileTargetMgdl` is.
+    var activeTempTargetStart: Date? = nil
 }
 
 extension ComputedBGTargets {

@@ -38,6 +38,7 @@ struct Targets {
         let baseProfileTargetMgdl = bgComputedTargets[targetIdx].low
 
         // Handle temp targets
+        var activeTempTargetStart: Date?
         let sortedTempTargets = tempTargets.sorted { $0.createdAt > $1.createdAt }
 
         for target in sortedTempTargets {
@@ -54,6 +55,7 @@ struct Targets {
                     bgComputedTargets[targetIdx].high = targetTop
                     bgComputedTargets[targetIdx].low = targetBottom
                     bgComputedTargets[targetIdx].temptargetSet = true
+                    activeTempTargetStart = start
                     break
                 }
             } else {
@@ -67,7 +69,8 @@ struct Targets {
                 units: targets.units,
                 userPreferredUnits: targets.userPreferredUnits,
                 targets: bgComputedTargets,
-                baseProfileTargetMgdl: baseProfileTargetMgdl
+                baseProfileTargetMgdl: baseProfileTargetMgdl,
+                activeTempTargetStart: activeTempTargetStart
             ),
             targetIdx
         )

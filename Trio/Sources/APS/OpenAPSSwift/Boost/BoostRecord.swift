@@ -117,6 +117,8 @@ enum BoostLimit: String, CaseIterable {
     case smbOff = "smb_off"
     case nightMode = "night_mode"
     case smbInterval = "smb_interval"
+    /// The SMB cap under Boost's own post-exercise recovery target (AAPS 6.4.0 recovery_tt).
+    case recoveryTt = "recovery_tt"
 
     /// What closed the Boost gate, for "Boost off: …".
     var gateWords: String {
@@ -139,6 +141,7 @@ enum BoostLimit: String, CaseIterable {
         case .maxIobHeadroom: return "settings: Boost max IOB (U), or Maximum Insulin on Board (IOB) if lower"
         case .cumulative60m: return "setting: Cumulative SMB cap / 60 min (U)"
         case .nightMode: return "setting: Boost Night Mode"
+        case .recoveryTt: return "settings: SMB scale and Boost Bolus Cap (U)"
         default: return nil
         }
     }
@@ -183,6 +186,7 @@ enum BoostLimit: String, CaseIterable {
         case .smbOff: return "Microboluses are off"
         case .nightMode: return "Night mode"
         case .smbInterval: return "Too soon after the last bolus"
+        case .recoveryTt: return "The limit\(u) under Boost's post-exercise recovery target"
         }
     }
 }
@@ -289,7 +293,8 @@ extension BoostRecord {
     static func withTrancheHold(_ limit: BoostLimit, fromDose: Bool, trancheRan: Bool, confirmed: Bool, heldU: Double)
         -> BoostLimit
     {
-        guard fromDose, trancheRan, confirmed, heldU > 0, limit != .nightMode, limit != .smbInterval else { return limit }
+        guard fromDose, trancheRan, confirmed, heldU > 0, limit != .nightMode, limit != .smbInterval,
+              limit != .recoveryTt else { return limit }
         return .trancheHold
     }
 

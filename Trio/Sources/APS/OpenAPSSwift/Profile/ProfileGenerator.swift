@@ -171,6 +171,7 @@ enum ProfileGenerator {
         // scenarios (which all run stock preferences) still detect real algorithm drift here.
         if preferences.boostMode != .off {
             profile.boostBaseTargetMgdl = updatedTargets.baseProfileTargetMgdl?.rounded()
+            profile.boostTempTargetStartMs = updatedTargets.activeTempTargetStart.map { $0.timeIntervalSince1970 * 1000 }
         }
         // Note: we're using updatedTargets here because in Javascript the bgTargetsLookup
         // function mutates the input, so we want the mutated version in the

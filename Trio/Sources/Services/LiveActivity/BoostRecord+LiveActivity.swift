@@ -24,7 +24,8 @@ extension BoostRecord {
         .smbOff: "SMBs off",
         .smbInterval: "Too soon after last bolus",
         .v6Brake: "Brakes",
-        .maxIobHeadroom: "IOB ceiling"
+        .maxIobHeadroom: "IOB ceiling",
+        .recoveryTt: "Recovery limit"
     ]
 
     /// nil in shadow mode, where the record describes V6's view while stock oref doses.

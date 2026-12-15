@@ -76,6 +76,9 @@ struct Profile: JSON {
     /// Used only by the Boost night-mode gates (AAPS compares against the base profile
     /// target, not the TT-adjusted one). Inert for stock Trio.
     var boostBaseTargetMgdl: Decimal?
+    /// Boost: when the running temp target started, in ms, so Boost can tell its own post-exercise recovery
+    /// target from one the person set (AAPS isBoostRecoveryTt). Set by `ProfileGenerator`; Boost only.
+    var boostTempTargetStartMs: Double?
 
     // rates the paired pump can deliver; injected per determination, never persisted; empty means no paired pump
     var supportedBasalRates: [Decimal] = []
@@ -144,5 +147,6 @@ struct Profile: JSON {
         case bgTargets = "bg_targets"
         case carbRatios = "carb_ratios"
         case boostBaseTargetMgdl = "boost_base_target_mgdl"
+        case boostTempTargetStartMs = "boost_temp_target_start_ms"
     }
 }

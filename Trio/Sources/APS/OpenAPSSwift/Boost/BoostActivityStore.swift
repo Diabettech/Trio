@@ -69,6 +69,15 @@ final class BoostActivityStore: @unchecked Sendable {
         set { UserDefaults.standard.set(newValue, forKey: lastGenuineWakeKey) }
     }
 
+    /// When Boost last set its own post-exercise recovery temp target, in ms (AAPS boostRecoveryTtStartMs). Stored,
+    /// by the owner's decision of 15 December 2026, where AAPS keeps it in memory: iOS restarts the app far more
+    /// often, and a restart would otherwise read Boost's own target as the person's and switch Boost off.
+    private static let recoveryTtStartKey = "boost.recoveryTtStartMs"
+    static var boostRecoveryTtStartMs: Double {
+        get { UserDefaults.standard.double(forKey: recoveryTtStartKey) }
+        set { UserDefaults.standard.set(newValue, forKey: recoveryTtStartKey) }
+    }
+
     /// The wakes that end a lie-in (AAPS StepFeed GENUINE_STEP_WAKES). A resume burst alone does not
     /// count: a burst with no steps is the false awake the failsafe exists for.
     static let genuineStepWakes: Set<String> = ["steps", "hr_steps", "pw_steps", "pw_hr_steps"]

@@ -21,6 +21,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     @Injected() private var healthKitStore: HKHealthStore!
     @Injected() private var storage: FileStorage!
     @Injected() private var watchActivityStorage: WatchActivityStorage! // swiftlint:disable:this implicitly_unwrapped_optional - Swinject @Injected, as every injected property here
+    @Injected() private var tempTargetsStorage: TempTargetsStorage! // swiftlint:disable:this implicitly_unwrapped_optional - Swinject @Injected, as every injected property here
+    @Injected() private var overrideStorage: OverrideStorage! // swiftlint:disable:this implicitly_unwrapped_optional - Swinject @Injected, as every injected property here
 
     /// Watch steps whose newest minute is older than this are unavailable, as a locked iPhone is for
     /// Health. The G7 sensor wakes the watch about every 5 minutes and the newest complete minute is up
@@ -88,6 +90,42 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
             healthKitStore.execute(query)
             observers.append(query)
             healthKitStore.enableBackgroundDelivery(for: type, frequency: .hourly) { _, _ in }
+        }
+    }
+
+    /// Sets Boost's post-exercise recovery temp target through the same store and file the Adjustments screen uses,
+    /// and stores its start so the loop can tell it from one the person sets later.
+    private func setBoostRecoveryTarget(startMs: Double, endMs: Double, targetMgdl: Double) async {
+        let overrideRunning = ((try? await overrideStorage.fetchLatestActiveOverride()) ?? nil) != nil
+        guard RecoveryTarget.shouldSet(
+            tempTargetRunning: tempTargetsStorage.current() != nil, overrideRunning: overrideRunning
+        ) else {
+            debug(.healthKit, "Boost post-exercise: a temp target or override is running, so Boost sets none")
+            return
+        }
+        let start = Date(timeIntervalSince1970: (startMs / 1000).rounded(.down))
+        let target = TempTarget(
+            name: "Boost recovery",
+            createdAt: start,
+            targetTop: Decimal(targetMgdl.rounded()),
+            targetBottom: Decimal(targetMgdl.rounded()),
+            duration: Decimal(((endMs - startMs) / 60000).rounded()),
+            enteredBy: TempTarget.local,
+            reason: "Boost recovery",
+            isPreset: false,
+            enabled: true,
+            halfBasalTarget: nil
+        )
+        do {
+            try await tempTargetsStorage.storeTempTarget(tempTarget: target)
+            tempTargetsStorage.saveTempTargetsToStorage([target])
+            BoostActivityStore.boostRecoveryTtStartMs = start.timeIntervalSince1970 * 1000
+            debug(
+                .healthKit,
+                "Boost post-exercise: recovery temp target \(Int(targetMgdl.rounded())) mg/dL for \(target.duration) min"
+            )
+        } catch {
+            debug(.healthKit, "Boost post-exercise: failed to set the recovery temp target: \(error)")
         }
     }
 
@@ -401,7 +439,13 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
             inNightWindow: inNightWindow,
             v6Active: prefs.boostMode == .active,
             detectorSleeping: sleepSignals.detectorSleeping
-        ) && !lieIn
+        ) && !lieIn && !RecoveryTarget.boostOwnActive(
+            // The 130% inactivity raise stays closed under Boost's own recovery target (AAPS 6.4.0).
+            recoveryEnabled: prefs.boostPostExerciseEnabled, nowMs: nowMs,
+            windowEndMs: prev?.recoveryState?.recoveryWindowEndMs ?? 0,
+            activeTtStartMs: tempTargetsStorage.current().map { $0.createdAt.timeIntervalSince1970 * 1000 },
+            boostTtStartMs: BoostActivityStore.boostRecoveryTtStartMs
+        )
         let activity = ActivityClassifier.classify(ActivityInputs(
             steps5: steps5, steps15: steps15, steps30: Int(steps30), steps60: steps60,
             avgHeartRate: hrFrozen ? 0 : avgHr,
@@ -438,7 +482,9 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         let recovery = PostExerciseRecovery.step(
             nowMs: nowMs,
             exerciseActive: activity.exerciseActive,
-            exerciseType: activity.state.rawValue,
+            // On the cycle exercise ends the state is no longer an exercise state, so the type that sizes the
+            // window, scale and target offset is the last active one (AAPS lastExerciseStateAtTransition).
+            exerciseType: activity.exerciseActive ? activity.state.rawValue : prev?.exerciseState ?? activity.state.rawValue,
             config: PostExerciseConfig(
                 recoveryHours: d(prefs.boostPostExerciseHours),
                 recoveryTargetMgdl: d(prefs.boostPostExerciseTarget),
@@ -448,6 +494,21 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
             ),
             state: prev?.recoveryState ?? RecoveryState()
         )
+
+        // 3b) Boost's own recovery temp target (AAPS 6.4.0), set when a recovery window opens, unless the person
+        // has a temp target or an override running: their decision overrides Boost's (owner, 15 Dec 2026).
+        // The previous snapshot must be recent: after the app was killed mid-exercise, the first refresh hours
+        // later reads the stored "was exercising" flag and opens a window, and a target set then is not for
+        // exercise that has just ended.
+        if prefs.boostMode == .active, let prevAt = prev?.updatedAt, now.timeIntervalSince(prevAt) <= 1800,
+           recovery.newState.recoveryWindowEndMs > (prev?.recoveryState?.recoveryWindowEndMs ?? 0),
+           recovery.newState.recoveryWindowEndMs > nowMs
+        {
+            await setBoostRecoveryTarget(
+                startMs: nowMs, endMs: recovery.newState.recoveryWindowEndMs,
+                targetMgdl: d(prefs.boostPostExerciseTarget) + recovery.newState.activeRecoveryTargetOffset
+            )
+        }
 
         // 4) Activity-load source abstraction (SHADOW): pick the active step source across ALL
         // HealthKit writers (Apple Watch > Garmin > other > iPhone), build the per-source history,

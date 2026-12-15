@@ -759,11 +759,11 @@ private enum BoostSettingInfo {
     static let hrStress =
         "Detect elevated HR without movement as possible stress or illness. Reduces insulin aggressiveness (raises target) when HR is in zone 2+ but steps are very low. Disable if you experience false positives."
     static let postExercise =
-        "After exercise, reduces Boost's bolus cap and Boost scale for a recovery window, to guard against delayed hypoglycaemia. Trio does not set a temp target for it. Active mode only."
+        "After exercise, reduces Boost's bolus cap and Boost scale for a recovery window, to guard against delayed hypoglycaemia, and sets a temp target at the recovery target for the window unless you already have a temp target or override running. Under that target Boost stays on, with every SMB held to the bolus cap times the recovery scale. Active mode only."
     static let postExerciseHours =
         "How long the reduction remains active after exercise ends. Evidence supports 1–4 h; default 2 h covers the primary risk window (Riddell et al.)"
     static let postExerciseTarget =
-        "Not used by Trio yet. AAPS sets this as a temp target during the recovery window; Trio does not create one, so set a temp target yourself if you want one. Default 8.0 mmol/L / 144 mg/dL"
+        "The temp target Boost sets for the recovery window, 10 mg/dL higher after resistance exercise. A temp target or override of your own takes its place. Default 8.0 mmol/L / 144 mg/dL"
     static let postExerciseScale =
         "Multiplier (0.0–1.0) applied to the Boost bolus cap and Boost scale during the recovery window. 0.5 = 50% reduction."
     static let postExerciseMinDuration =

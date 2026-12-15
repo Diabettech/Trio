@@ -216,3 +216,38 @@ private extension Double {
         Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
     }
 }
+
+/// Boost's own post-exercise recovery temp target (AAPS 6.4.0, 9e9da84a3a). AAPS sets a temp target at the
+/// recovery target for the recovery window, and while that target runs Boost stays on at the recovery scale.
+public enum RecoveryTarget {
+    /// Whether Boost sets its target when a recovery window opens: only when the person has neither a temp
+    /// target nor an override running, since their decision overrides Boost's (owner's decision, 15 Dec 2026;
+    /// AAPS checks the temp target only, having no overrides).
+    public static func shouldSet(tempTargetRunning: Bool, overrideRunning: Bool) -> Bool {
+        !tempTargetRunning && !overrideRunning
+    }
+
+    /// Whether the running temp target is Boost's own, inside its window (AAPS boostRecoveryTtActive). It is
+    /// Boost's only while it started when Boost set it, so a target the person sets afterwards is theirs.
+    public static func boostOwnActive(
+        recoveryEnabled: Bool, nowMs: Double, windowEndMs: Double, activeTtStartMs: Double?, boostTtStartMs: Double
+    ) -> Bool {
+        guard recoveryEnabled, nowMs < windowEndMs, let activeTtStartMs, boostTtStartMs > 0 else { return false }
+        // The stored temp target round-trips through JSON, so its start is compared to the second.
+        return abs(activeTtStartMs - boostTtStartMs) < 1000
+    }
+
+    /// The largest SMB while Boost's own target runs: the Boost bolus cap times the recovery scale, floored to
+    /// the bolus step (AAPS recoveryTtSmbCap). It holds every SMB path, V6 included.
+    public static func smbCapU(boostBolusU: Double, recoveryScale: Double, bolusIncrement: Double) -> Double {
+        let raw = boostBolusU * recoveryScale
+        guard bolusIncrement > 0 else { return raw }
+        return (raw / bolusIncrement + 1E-9).rounded(.down) * bolusIncrement
+    }
+
+    /// A temp basal while Boost's own target runs: the part above the current basal times the recovery scale
+    /// (AAPS recoveryTtRateCap). It covers Boost's high temp and the primer given as a temp basal.
+    public static func rate(_ rate: Double, currentBasal: Double, recoveryScale: Double) -> Double {
+        rate <= currentBasal ? rate : currentBasal + (rate - currentBasal) * recoveryScale
+    }
+}
