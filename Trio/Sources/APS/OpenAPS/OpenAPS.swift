@@ -975,9 +975,8 @@ final class OpenAPS {
                         Self.confirmTranche.reset()
                     }
 
-                    // The composed post-rescue rebound guard (AAPS 0eb4a65b39) and its tight-ramp trial
-                    // arm (2378baf367) scale the V1 tier dose inside the engine, as in AAPS; the V6 dose
-                    // is not scaled again here. The trial tag is written by BoostV1Determination.
+                    // The composed post-rescue rebound guard (AAPS 0eb4a65b39) scales the V1 tier dose
+                    // inside the engine, as in AAPS; the V6 dose is not scaled again here.
                     let nonMealCapped = caps.cap == .nonMeal
                     let postRescueCapped = caps.cap == .postRescue
 

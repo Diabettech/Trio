@@ -84,23 +84,6 @@ enum BoostV1Determination {
         return min(max(Int(peak.rounded()), 30), 75)
     }
 
-    /// The post-rescue tight-ramp trial cap for this cycle (AAPS tightRampArm on the LOCAL day index),
-    /// nil when not enrolled or on a control day.
-    static func tightRampCap(preferences: Preferences, clock: Date, calendar: Calendar = .current) -> Double? {
-        guard preferences.boostV5PostRescueTightRampTrial else { return nil }
-        return PostRescueTrial.tightRampArm(seed: BoostTrialSeed.seed, dayIndex: localDayIndex(clock, calendar: calendar))
-            ? BoostV1Engine.tightRampCap : nil
-    }
-
-    /// Days since 1970-01-01 in the local calendar (java.time LocalDate.toEpochDay).
-    static func localDayIndex(_ clock: Date, calendar: Calendar = .current) -> Int {
-        let comps = calendar.dateComponents([.year, .month, .day], from: clock)
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
-        let midnight = utc.date(from: comps) ?? clock
-        return Int((midnight.timeIntervalSince1970 / 86400).rounded(.down))
-    }
-
     /// AAPS LoopPlugin's "safety check for multiple SMBs", which runs after the APS has returned and
     /// zeroes whatever SMB it asked for while the newest bolus is younger than the SMB interval
     /// (ApsMaxSmbFrequency). It covers the V6 dose and V1's alike. V1 has its own check with six
@@ -367,8 +350,7 @@ enum BoostV1Determination {
             recentSmbVolume60Min: context.recentSmbVolume60Min,
             cumulativeSmbCap60Min: cumulativeCap,
             recentLowBG45Min: recentLow45,
-            timeSinceLastSmbMin: context.timeSinceLastSmbMin,
-            postRescueTightRampCap: tightRampCap(preferences: preferences, clock: currentTime)
+            timeSinceLastSmbMin: context.timeSinceLastSmbMin
         )
 
         let rT = try BoostV1Engine.determineBasal(input)
@@ -379,9 +361,6 @@ enum BoostV1Determination {
         reason += rT.reason
         reason += " Boost V1 tier \(rT.boostTier)" + (gate.active ? "" : " (Boost inactive)") + ";"
         if leversOff { reason += " SMB off (user lever);" }
-        if preferences.boostV5PostRescueTightRampTrial {
-            reason += " prTrial=\(input.postRescueTightRampCap != nil ? "tight" : "control");"
-        }
         if let note = preMeal.note { reason += " " + note }
 
         var determination = Determination(

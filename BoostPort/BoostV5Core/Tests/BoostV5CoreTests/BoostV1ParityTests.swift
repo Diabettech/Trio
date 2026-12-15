@@ -102,7 +102,6 @@ final class BoostV1ParityTests: XCTestCase {
             cumulativeSmbCap60Min: dbl(c, "cumulativeSmbCap60Min"),
             recentLowBG45Min: dbl(c, "recentLowBG45Min"),
             timeSinceLastSmbMin: dbl(c, "timeSinceLastSmbMin"),
-            postRescueTightRampCap: dblN(c, "postRescueTightRampCap"),
             calendar: calendar
         )
     }
@@ -130,9 +129,18 @@ final class BoostV1ParityTests: XCTestCase {
         var examples: [String] = []
         var tiers: [String: Int] = [:]
         var errorsBoth = 0
+        var trialCases = 0
         for (c, k) in zip(cases, kotlin) {
             let id = int(c, "id")
             XCTAssertEqual(int(k, "id"), id)
+            // The post-rescue tight-ramp trial was removed from the engine in Boost 6.4.4. A third of the cases
+            // were drawn with its cap set, and their Kotlin outputs include it, so they are left out until the
+            // harness is run again on the 6.4.4 Kotlin. On 15 December 2026 the engine without the trial gave
+            // the same output as the engine with the cap off on all 60,000 cases of both sets.
+            if dblN(c, "postRescueTightRampCap") != nil {
+                trialCases += 1
+                continue
+            }
             let swift: V1Result
             do {
                 swift = try BoostV1Engine.determineBasal(inputs(c, calendar: calendar))
@@ -198,6 +206,7 @@ final class BoostV1ParityTests: XCTestCase {
             if swift.fastCarbProtection != bool(k, "fastCarbProtection") { mismatches["fastCarbProtection", default: 0] += 1 }
             if swift.mlG3ReleaseSource != (k["mlG3ReleaseSource"] as? String) { mismatches["mlG3ReleaseSource", default: 0] += 1 }
         }
+        print("V1 parity: \(trialCases) cases drawn with the removed trial cap left out")
         print("V1 parity: \(cases.count) cases, both threw on \(errorsBoth), tiers \(tiers.sorted { $0.key < $1.key })")
         print("V1 parity mismatches by field: \(mismatches.sorted { $0.key < $1.key })")
         examples.forEach { print("  " + $0) }

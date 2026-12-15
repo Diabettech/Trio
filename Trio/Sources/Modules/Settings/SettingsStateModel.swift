@@ -43,7 +43,6 @@ extension Settings {
         @Published var boostV5ConfirmTranche: Bool = false
         @Published var boostV5TrancheFraction: Decimal = 0.5
         @Published var boostV5TrancheThreshold: Decimal = 0.48
-        @Published var boostV5PostRescueTightRampTrial: Bool = false
         @Published var boostDynIsfNormalTarget: Decimal = 99
         @Published var boostNightModeEnabled: Bool = false
         @Published var boostNightModeStartHour: Decimal = 22
@@ -132,8 +131,6 @@ extension Settings {
                 boostV5TrancheFraction = $0 }
             subscribePreferencesSetting(\.boostV5TrancheThreshold, on: $boostV5TrancheThreshold) {
                 boostV5TrancheThreshold = $0 }
-            subscribePreferencesSetting(\.boostV5PostRescueTightRampTrial, on: $boostV5PostRescueTightRampTrial) {
-                boostV5PostRescueTightRampTrial = $0 }
             subscribePreferencesSetting(\.boostDynIsfNormalTarget, on: $boostDynIsfNormalTarget) { boostDynIsfNormalTarget = $0 }
             subscribePreferencesSetting(\.boostNightModeEnabled, on: $boostNightModeEnabled) { boostNightModeEnabled = $0 }
             subscribePreferencesSetting(\.boostNightModeStartHour, on: $boostNightModeStartHour) { boostNightModeStartHour = $0 }

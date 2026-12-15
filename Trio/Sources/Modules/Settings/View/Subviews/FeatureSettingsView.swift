@@ -245,10 +245,6 @@ private struct BoostAdvancedSettingsView: View {
                     title: "Tranche release threshold", info: BoostSettingInfo.trancheThreshold,
                     value: $state.boostV5TrancheThreshold, range: 0 ... 1, step: 0.01
                 )
-                BoostToggleRow(
-                    title: "Post-rescue tight-ramp trial", info: BoostSettingInfo.postRescueTrial,
-                    isOn: $state.boostV5PostRescueTightRampTrial
-                )
             }
             .listRowBackground(Color.chart)
 
@@ -722,8 +718,6 @@ private enum BoostSettingInfo {
         "Share of the sized confirm dose delivered at the confirming cycle. The remainder is held. Set to 1.0 to make the tranche inert without switching it off."
     static let trancheThreshold =
         "The remainder is released when the rule's probability exceeds this. Higher withholds more. A value you set here yourself is kept; set it back to 0.48 to hand it back to auto-config."
-    static let postRescueTrial =
-        "Within-user trial. On randomised treatment days the post-rescue rebound guard is capped at 60% and applies across the whole window instead of switching off above 170 mg/dL. Neither arm can deliver more insulin than the current behaviour. Leave OFF unless you are enrolled."
     static let normalTarget =
         "A temp target, or an override's target, above this switches Boost off. Default: 99 mg/dL"
     static let nightStart = "Start of the Night Mode window (hour, 24h). Default: 22"

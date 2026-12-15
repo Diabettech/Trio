@@ -60,7 +60,9 @@ import Testing
 
     @Test("Every Boost setting saved at a value other than its default reads back as saved") func roundTrip() throws {
         let keys = boostKeys()
-        #expect(keys.count >= 60) // 60 after Boost dynamic ISF settings were removed, 8 December 2026
+        // 60 after Boost dynamic ISF settings were removed, 8 December 2026; 59 after the tight-ramp trial
+        // switch was removed, 15 December 2026.
+        #expect(keys.count >= 59)
         let file = try defaultFile()
         var bad: [String] = []
         for (name, defaultValue) in keys {

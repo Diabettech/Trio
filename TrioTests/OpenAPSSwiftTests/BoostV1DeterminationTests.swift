@@ -238,15 +238,4 @@ import Testing
         p.curve = .rapidActing
         #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs) == 75)
     }
-
-    @Test("Trial day index is the local calendar day") func localDay() throws {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = try #require(TimeZone(identifier: "Europe/London"))
-        // 2026-10-14 23:30 BST is 22:30 UTC, still 14 October locally: day 20,740.
-        let t = try #require(cal.date(from: DateComponents(year: 2026, month: 10, day: 14, hour: 23, minute: 30)))
-        #expect(BoostV1Determination.localDayIndex(t, calendar: cal) == 20740)
-        // 2026-10-15 00:30 BST is 23:30 UTC on the 14th; locally it is the 15th.
-        let u = try #require(cal.date(from: DateComponents(year: 2026, month: 10, day: 15, hour: 0, minute: 30)))
-        #expect(BoostV1Determination.localDayIndex(u, calendar: cal) == 20741)
-    }
 }
