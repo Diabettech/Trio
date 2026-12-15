@@ -434,17 +434,25 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         }
         // The Boost gate as the loop will see it (AAPS a33752c9aa #11). Classification runs whatever
         // it says; only the inactivity raise, which adds insulin, needs it open.
-        let raiseGateOpen = BoostGate.isOpen(
-            nightSleepPeriod: sleepSignals.nightSleepPeriod,
-            inNightWindow: inNightWindow,
-            v6Active: prefs.boostMode == .active,
-            detectorSleeping: sleepSignals.detectorSleeping
-        ) && !lieIn && !RecoveryTarget.boostOwnActive(
-            // The 130% inactivity raise stays closed under Boost's own recovery target (AAPS 6.4.0).
-            recoveryEnabled: prefs.boostPostExerciseEnabled, nowMs: nowMs,
-            windowEndMs: prev?.recoveryState?.recoveryWindowEndMs ?? 0,
-            activeTtStartMs: tempTargetsStorage.current().map { $0.createdAt.timeIntervalSince1970 * 1000 },
-            boostTtStartMs: BoostActivityStore.boostRecoveryTtStartMs
+        // The raise stays closed under Boost's own recovery target (AAPS 6.4.0) and, since 6.4.4, for the whole
+        // recovery window and on the cycle an exercise bout ends, read from the last cycle's state.
+        let raiseGateOpen = RecoveryTarget.inactivityRaiseGateOpen(
+            boostActive: BoostGate.isOpen(
+                nightSleepPeriod: sleepSignals.nightSleepPeriod,
+                inNightWindow: inNightWindow,
+                v6Active: prefs.boostMode == .active,
+                detectorSleeping: sleepSignals.detectorSleeping
+            ) && !lieIn,
+            boostRecoveryTt: RecoveryTarget.boostOwnActive(
+                recoveryEnabled: prefs.boostPostExerciseEnabled, nowMs: nowMs,
+                windowEndMs: prev?.recoveryState?.recoveryWindowEndMs ?? 0,
+                activeTtStartMs: tempTargetsStorage.current().map { $0.createdAt.timeIntervalSince1970 * 1000 },
+                boostTtStartMs: BoostActivityStore.boostRecoveryTtStartMs
+            ),
+            recoveryEnabled: prefs.boostPostExerciseEnabled,
+            recoveryWindowEndMs: prev?.recoveryState?.recoveryWindowEndMs ?? 0,
+            boutRunning: prev?.recoveryState?.wasExerciseActive ?? false,
+            nowMs: nowMs
         )
         let activity = ActivityClassifier.classify(ActivityInputs(
             steps5: steps5, steps15: steps15, steps30: Int(steps30), steps60: steps60,

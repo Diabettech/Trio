@@ -237,6 +237,18 @@ public enum RecoveryTarget {
         return abs(activeTtStartMs - boostTtStartMs) < 1000
     }
 
+    /// Whether the 130% inactivity raise may apply (AAPS 6.4.4 inactivityRaiseGateOpen). It adds insulin, so it needs
+    /// Boost on, and it stays closed under Boost's own recovery target and for the whole recovery window. Before
+    /// 6.4.4 only the target closed it, so after the target was cancelled by hand, or under a temp target of the
+    /// person's own, the raise could apply while the window still reduced SMBs. The window end is the last
+    /// cycle's, so a bout that was running last cycle also closes it, which covers the cycle the bout ends in.
+    public static func inactivityRaiseGateOpen(
+        boostActive: Bool, boostRecoveryTt: Bool, recoveryEnabled: Bool, recoveryWindowEndMs: Double,
+        boutRunning: Bool, nowMs: Double
+    ) -> Bool {
+        boostActive && !boostRecoveryTt && !(recoveryEnabled && (nowMs < recoveryWindowEndMs || boutRunning))
+    }
+
     /// The largest SMB while Boost's own target runs: the Boost bolus cap times the recovery scale, floored to
     /// the bolus step (AAPS recoveryTtSmbCap). It holds every SMB path, V6 included.
     public static func smbCapU(boostBolusU: Double, recoveryScale: Double, bolusIncrement: Double) -> Double {

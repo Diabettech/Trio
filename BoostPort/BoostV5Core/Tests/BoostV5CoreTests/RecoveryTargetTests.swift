@@ -26,6 +26,28 @@ final class RecoveryTargetTests: XCTestCase {
         XCTAssertFalse(own(start + 60000, active: start, stored: 0)) // Boost never set one
     }
 
+    func testTheInactivityRaiseStaysClosedForTheWholeRecoveryWindow() {
+        // AAPS 6.4.4 a56d3aefe6, BoostRecoveryTtMatchTest.
+        let start = 1_700_000_000_000.0
+        let end = start + 2 * 3_600_000
+        func open(_ boost: Bool, _ ownTt: Bool, _ enabled: Bool, _ windowEnd: Double, _ bout: Bool, _ now: Double) -> Bool {
+            RecoveryTarget.inactivityRaiseGateOpen(
+                boostActive: boost, boostRecoveryTt: ownTt, recoveryEnabled: enabled, recoveryWindowEndMs: windowEnd,
+                boutRunning: bout, nowMs: now
+            )
+        }
+        // Boost on, target cancelled by hand: the window still closes the raise, up to its end.
+        XCTAssertFalse(open(true, false, true, end, false, start + 60000))
+        XCTAssertFalse(open(true, false, true, end, false, end - 1))
+        XCTAssertTrue(open(true, false, true, end, false, end))
+        // The cycle a bout ends in reads the window from before it opened; the bout closes the raise.
+        XCTAssertFalse(open(true, false, true, 0, true, start))
+        // Boost's own target closes it; with recovery off an old window end or bout state does not.
+        XCTAssertFalse(open(true, true, true, end, false, start))
+        XCTAssertTrue(open(true, false, false, end, true, start))
+        XCTAssertFalse(open(false, false, false, 0, false, start))
+    }
+
     func testTheSmbCapIsTheBolusCapTimesTheScaleFlooredToTheStep() {
         XCTAssertEqual(RecoveryTarget.smbCapU(boostBolusU: 2.5, recoveryScale: 0.5, bolusIncrement: 0.1), 1.2, accuracy: 1E-9)
         XCTAssertEqual(RecoveryTarget.smbCapU(boostBolusU: 2.0, recoveryScale: 0.5, bolusIncrement: 0.05), 1.0, accuracy: 1E-9)
