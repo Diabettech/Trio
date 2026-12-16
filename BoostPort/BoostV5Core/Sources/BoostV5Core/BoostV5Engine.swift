@@ -822,8 +822,9 @@ enum ComposedFloor {
     static func allowedFromGlucose(valuesMgdl: [Int], minReadings: Int = gateMinReadings) -> Bool {
         let n = valuesMgdl.count
         guard n >= minReadings else { return false }
-        let tbr63 = 100.0 * Double(valuesMgdl.filter { $0 < 63 }.count) / Double(n)
-        let tbr70 = 100.0 * Double(valuesMgdl.filter { $0 < 70 }.count) / Double(n)
+        // Values below 1 are in the count of readings and in neither share, as in AAPS.
+        let tbr63 = 100.0 * Double(valuesMgdl.filter { $0 >= 1 && $0 < 63 }.count) / Double(n)
+        let tbr70 = 100.0 * Double(valuesMgdl.filter { $0 >= 1 && $0 < 70 }.count) / Double(n)
         return allowedByTbr(tbr63Pct: tbr63, tbr70Pct: tbr70)
     }
 

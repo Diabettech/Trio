@@ -30,6 +30,9 @@ import Testing
         ("boostNightModeBgOffset", "ApsBoostNightModeBgOffset", 27.0, 0, 90),
         ("boostSleepInHours", "ApsBoostSleepInHours", 2.0, 0.0, 18.0),
         ("boostSleepInSteps", "ApsBoostSleepInSteps", 250, 0, 1000),
+        ("boostPreSleepLeadMin", "ApsBoostPreSleepLeadMin", 60, 0, 180),
+        ("boostSleepHysteresisMin", "ApsBoostSleepHysteresisMin", 10, 5, 30),
+        ("boostWakeHrHysteresisMin", "ApsBoostWakeHrHysteresisMin", 5, 2, 15),
         ("boostV6PreMealTargetMgdl", "ApsBoostV6PreMealTargetMgdl", 72.0, 65, 90),
         ("boostV6PreMealLeadMin", "ApsBoostV6PreMealLeadMin", 60.0, 30.0, 90.0),
         ("boostActivitySteps5", "ApsBoostActivitySteps5", 420, 0, 5000),
@@ -41,6 +44,7 @@ import Testing
         ("boostInactivityPct", "ApsBoostInactivityPct", 130.0, 100.0, 200.0),
         ("boostHrMaxBpm", "ApsBoostHrMaxBpm", 180, 150, 220),
         ("boostHrRestingBpm", "ApsBoostHrRestingBpm", 60, 30, 100),
+        ("boostHrWindowMinutes", "ApsBoostHrWindowMinutes", 15, 5, 60),
         ("boostPostExerciseHours", "ApsBoostPostExerciseRecoveryHours", 2.0, 0.5, 8.0),
         ("boostPostExerciseTarget", "ApsBoostPostExerciseRecoveryTarget", 144.0, 90, 200),
         ("boostPostExerciseScale", "ApsBoostPostExerciseRecoveryScale", 0.5, 0.0, 1.0),
@@ -66,10 +70,11 @@ import Testing
         ("boostPostExerciseEnabled", "ApsBoostPostExerciseRecoveryEnabled", false)
     ]
 
-    /// Trio settings with no AAPS key of the same form: the night window in whole hours (AAPS holds HH:mm).
+    /// Trio settings with no AAPS key of the same form: the night window as hours of the day with the minutes
+    /// as a fraction, up to 23:59 (AAPS holds HH:mm, defaults 22:00 and 07:00).
     static let trioOnly: [(field: String, def: Decimal, min: Decimal, max: Decimal)] = [
-        ("boostNightModeStartHour", 22, 0, 23),
-        ("boostNightModeEndHour", 7, 0, 23)
+        ("boostNightModeStartHour", 22, 0, Decimal(1439) / 60),
+        ("boostNightModeEndHour", 7, 0, Decimal(1439) / 60)
     ]
 
     /// Boost fields that are state or bookkeeping, not settings.
@@ -121,5 +126,19 @@ import Testing
             #expect(same(try read(field, lo), lo), "\(field) at \(lo)")
             #expect(same(try read(field, hi), hi), "\(field) at \(hi)")
         }
+    }
+
+    @Test("The night window's hours carry minutes as a fraction") func nightWindowMinutes() {
+        var p = Preferences()
+        #expect(p.boostNightStartMinute == 1320)
+        #expect(p.boostNightEndMinute == 420)
+        p.boostNightModeStartHour = 22.5
+        p.boostNightModeEndHour = Decimal(6 * 60 + 47) / 60 // 06:47, not exact as a decimal fraction
+        #expect(p.boostNightStartMinute == 1350)
+        #expect(p.boostNightEndMinute == 407)
+        p.boostNightModeEndHour = Decimal(123) / 60 // 02:03, which truncation would read as 02:02
+        #expect(p.boostNightEndMinute == 123)
+        p.boostNightModeEndHour = 30
+        #expect(p.boostNightEndMinute == 1439)
     }
 }

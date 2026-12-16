@@ -53,6 +53,10 @@ extension Settings {
         @Published var boostNightModeAutoBySleep: Bool = false
         @Published var boostSleepInHours: Decimal = 2.0
         @Published var boostSleepInSteps: Decimal = 250
+        @Published var boostPreSleepLeadMin: Decimal = 60
+        @Published var boostSleepHysteresisMin: Decimal = 10
+        @Published var boostWakeHrHysteresisMin: Decimal = 5
+        @Published var boostHrWindowMinutes: Decimal = 15
         @Published var boostV6PreMealEnabled: Bool = false
         @Published var boostV6PreMealTargetMgdl: Decimal = 72
         @Published var boostV6PreMealLeadMin: Decimal = 60
@@ -144,6 +148,12 @@ extension Settings {
                 boostNightModeAutoBySleep = $0 }
             subscribePreferencesSetting(\.boostSleepInHours, on: $boostSleepInHours) { boostSleepInHours = $0 }
             subscribePreferencesSetting(\.boostSleepInSteps, on: $boostSleepInSteps) { boostSleepInSteps = $0 }
+            subscribePreferencesSetting(\.boostPreSleepLeadMin, on: $boostPreSleepLeadMin) { boostPreSleepLeadMin = $0 }
+            subscribePreferencesSetting(\.boostSleepHysteresisMin, on: $boostSleepHysteresisMin) {
+                boostSleepHysteresisMin = $0 }
+            subscribePreferencesSetting(\.boostWakeHrHysteresisMin, on: $boostWakeHrHysteresisMin) {
+                boostWakeHrHysteresisMin = $0 }
+            subscribePreferencesSetting(\.boostHrWindowMinutes, on: $boostHrWindowMinutes) { boostHrWindowMinutes = $0 }
             subscribePreferencesSetting(\.boostV6PreMealEnabled, on: $boostV6PreMealEnabled) { boostV6PreMealEnabled = $0 }
             subscribePreferencesSetting(\.boostV6PreMealTargetMgdl, on: $boostV6PreMealTargetMgdl) {
                 boostV6PreMealTargetMgdl = $0 }

@@ -678,11 +678,14 @@ final class BaseAPSManager: APSManager, Injectable {
                 let values = try await floorContext.perform {
                     let bgs = try self.fetchGlucose(
                         on: floorContext,
-                        predicate: NSPredicate(format: "date >= %@", since as NSDate),
+                        // Sensor readings only and all of them, as AAPS counts (no 20 to 600 mg/dL filter).
+                        predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                            NSPredicate(format: "date >= %@", since as NSDate), NSPredicate.cgmGlucose
+                        ]),
                         // No count limit: on a one-minute CGM a cap kept only the newest few days.
                         batchSize: 1000
                     )
-                    return bgs.compactMap { Int($0.glucose) }.filter { (20 ... 600).contains($0) }
+                    return bgs.map { Int($0.glucose) }
                 }
                 BoostComposedFloorGate.update(now: now, glucoseValuesMgdl: values)
             }

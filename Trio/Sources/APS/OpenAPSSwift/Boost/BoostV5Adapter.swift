@@ -382,8 +382,8 @@ enum BoostV5Adapter {
             .map { $0.isFresh(at: clock) && ($0.sleepState?.state ?? .awake) != .awake } ?? false
         let config = NightModeConfig(
             enabled: true,
-            startMinute: Int((dbl(preferences.boostNightModeStartHour) ?? 22) * 60),
-            endMinute: Int((dbl(preferences.boostNightModeEndHour) ?? 7) * 60),
+            startMinute: preferences.boostNightStartMinute,
+            endMinute: preferences.boostNightEndMinute,
             bgOffsetMgdl: dbl(preferences.boostNightModeBgOffset) ?? 27,
             disableWithCob: preferences.boostNightModeDisableWithCob,
             disableWithLowTt: preferences.boostNightModeDisableWithLowTt,
@@ -444,15 +444,13 @@ enum BoostV5Adapter {
 
     /// The configured night window in minutes of the day, defaulting to 22:00 to 07:00 as AAPS does.
     static func nightWindowMinutes(_ preferences: Preferences) -> (start: Int, end: Int) {
-        (
-            Int((dbl(preferences.boostNightModeStartHour) ?? 22) * 60),
-            Int((dbl(preferences.boostNightModeEndHour) ?? 7) * 60)
-        )
+        (preferences.boostNightStartMinute, preferences.boostNightEndMinute)
     }
 
-    /// Hold applied after a boundary exit: the detector's sleep hysteresis (10 min, as the monitor
-    /// configures it) plus one cycle.
-    static let sleepBoundaryHoldMin = BoostGate.boundaryExitHoldMin(sleepHysteresisMin: 10)
+    /// Hold applied after a boundary exit: the detector's sleep hysteresis, from the setting, plus one cycle.
+    static func sleepBoundaryHoldMin(_ preferences: Preferences) -> Int {
+        BoostGate.boundaryExitHoldMin(sleepHysteresisMin: Int(dbl(preferences.boostSleepHysteresisMin) ?? 10))
+    }
 
     /// The Boost gate before the lie-in check (AAPS 47a815aedf `boostGateOpen`, with the a33752c9aa
     /// #18 boundary-exit hold). Closed inside the configured night window whatever the night-mode
@@ -478,7 +476,7 @@ enum BoostV5Adapter {
             autoBySleep: preferences.boostNightModeAutoBySleep,
             nowMs: clock.timeIntervalSince1970 * 1000.0,
             lastBoundaryExitMs: sleep.lastBoundaryExitMs,
-            holdMin: sleepBoundaryHoldMin
+            holdMin: sleepBoundaryHoldMin(preferences)
         )
         return gateClosedReason(
             nightSleepPeriod: signals.nightSleepPeriod,
@@ -517,7 +515,7 @@ enum BoostV5Adapter {
               let steps60 = snap.steps60min,
               // Unread steps are not a person in bed (AAPS StepFeed.sleepInActive).
               snap.stepsAvailable ?? true else { return false }
-        let configuredEnd = Int((dbl(preferences.boostNightModeEndHour) ?? 7) * 60)
+        let configuredEnd = preferences.boostNightEndMinute
         let nightEnd = snap.effectiveNightEndMin ?? configuredEnd
         return LieIn.active(
             stepsAvailable: true, nowMs: clock.timeIntervalSince1970 * 1000, nowMinuteOfDay: minuteOfDay(clock),

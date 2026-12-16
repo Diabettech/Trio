@@ -175,6 +175,11 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     private func performRefresh() async {
         let now = Date()
         let nowMs = now.timeIntervalSince1970 * 1000.0
+        let prefs = storage.retrieve(OpenAPS.Settings.preferences, as: Preferences.self) ?? Preferences()
+        // Minutes of heart rate averaged for exercise classification (AAPS ApsBoostHrWindowMinutes); AAPS
+        // fetches 30 minutes for the sleep detector, and the fetch here covers whichever is longer.
+        let hrWindow = Int(d(prefs.boostHrWindowMinutes))
+        let hrFetchMin = Double(max(30, hrWindow))
 
         async let steps5Task = sumSteps(since: now.addingTimeInterval(-300), now: now)
         async let steps15Task = sumSteps(since: now.addingTimeInterval(-900), now: now)
@@ -182,11 +187,11 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         async let steps60Task = sumSteps(since: now.addingTimeInterval(-3600), now: now)
         async let latestHrTask = latestQuantity(hrType, unit: bpmUnit, since: now.addingTimeInterval(-900), now: now)
         async let restingTask = latestQuantity(restingHRType, unit: bpmUnit, since: now.addingTimeInterval(-7 * 86400), now: now)
-        // Raw HR samples, 30 minutes as AAPS fetches: the sleep detector computes its own average and
-        // freshness from them, and the exercise classifier's average is the duration-weighted mean of the
-        // last 15 minutes of the same samples (AAPS HrActivityCalculator; a HealthKit statistics average
-        // until 16 December 2026).
-        async let hrReadingsTask = fetchHrReadings(since: now.addingTimeInterval(-30 * 60), now: now)
+        // Raw HR samples, 30 minutes as AAPS fetches or the averaging window where that is longer: the sleep
+        // detector computes its own average and freshness from them, and the exercise classifier's average
+        // is the duration-weighted mean over the averaging window of the same samples (AAPS
+        // HrActivityCalculator; a HealthKit statistics average until 16 December 2026).
+        async let hrReadingsTask = fetchHrReadings(since: now.addingTimeInterval(-hrFetchMin * 60), now: now)
 
         let stepSums = await [steps5Task, steps15Task, steps30Task, steps60Task]
         // A failed read is what HealthKit returns while the iPhone is locked. The windows then read 0,
@@ -233,18 +238,19 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         var hrReadings = await hrReadingsTask
         // Heart rate from the watch while Health has none (locked): each sample carries the time the
         // watch measured it, so stale values leave the windows by themselves.
-        let watchHr = watchActivityStorage.heartRates(since: now.addingTimeInterval(-30 * 60)).filter { $0.date <= now }
-        if extraFeedsDose, hrReadings.isEmpty, !watchHr.isEmpty {
-            let last15 = watchHr.filter { $0.date >= now.addingTimeInterval(-15 * 60) }
-            latestHr = last15.last?.bpm ?? 0
+        let watchHr = watchActivityStorage.heartRates(since: now.addingTimeInterval(-hrFetchMin * 60)).filter { $0.date <= now }
+        // Health counts as dark with nothing in the last 30 minutes, whatever the averaging window, so an
+        // older sample from a longer fetch does not stand in the way of the watch.
+        let healthHrDark = !hrReadings.contains { $0.timestampMs >= nowMs - 30 * 60000 }
+        if extraFeedsDose, healthHrDark, !watchHr.isEmpty {
+            latestHr = watchHr.last { $0.date >= now.addingTimeInterval(-900) }?.bpm ?? 0
             hrReadings = watchHr.map {
                 SleepHrReading(timestampMs: $0.date.timeIntervalSince1970 * 1000.0, beatsPerMinute: $0.bpm, durationMs: 1000.0)
             }
         }
-        let garminHr = garmin.heartRate(sinceMs: nowMs - 30 * 60000, nowMs: nowMs)
-        if extraFeedsDose, hrReadings.isEmpty, !garminHr.isEmpty {
-            let last15 = garminHr.filter { $0.endMs >= nowMs - 900_000 }
-            latestHr = last15.last?.value ?? 0
+        let garminHr = garmin.heartRate(sinceMs: nowMs - hrFetchMin * 60000, nowMs: nowMs)
+        if extraFeedsDose, healthHrDark, watchHr.isEmpty, !garminHr.isEmpty {
+            latestHr = garminHr.last { $0.endMs >= nowMs - 900_000 }?.value ?? 0
             hrReadings = garminHr.map { SleepHrReading(timestampMs: $0.endMs, beatsPerMinute: $0.value, durationMs: 1000.0) }
         }
         if extraFeedsDose, restingHr == 0, let watchResting = watchActivityStorage.latestRestingHeartRate(),
@@ -252,10 +258,9 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         {
             restingHr = watchResting.bpm
         }
-        let avgHr = SleepStateDetector.averageHr(hrReadings, nowMs: nowMs, windowMinutes: 15) ?? 0
+        let avgHr = SleepStateDetector.averageHr(hrReadings, nowMs: nowMs, windowMinutes: hrWindow) ?? 0
 
         let prev = BoostActivityStore.shared.snapshot
-        let prefs = storage.retrieve(OpenAPS.Settings.preferences, as: Preferences.self) ?? Preferences()
 
         // Learned sleep and heart rate (AAPS SleepHistoryTracker.aggregate), read ahead of both uses.
         let history = BoostSleepHistoryStore.load()
@@ -283,8 +288,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // sessions exist (AAPS SleepHistoryTracker.aggregate → effective values feed the
         // detector; the night-mode clock window itself stays configured). Below the learning
         // threshold these fall back to the configured night window and resting HR setting.
-        let configNightStart = Int(d(prefs.boostNightModeStartHour) * 60)
-        let configNightEnd = Int(d(prefs.boostNightModeEndHour) * 60)
+        let configNightStart = prefs.boostNightStartMinute
+        let configNightEnd = prefs.boostNightEndMinute
         // The learned window may only nudge the configured night start/end by ±BAND, and the wake
         // side trains on genuine wakes only (see SleepHistoryTracker). Together these anchor the
         // hard sleep/wake bounds to the configured times and cap how far learning can move them —
@@ -334,9 +339,9 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 nowMinuteOfDay: nowMinute,
                 nightStartMinute: effectiveNightStart,
                 nightEndMinute: effectiveNightEnd,
-                preSleepLeadMin: 60,
-                sleepHysteresisMin: 10,
-                wakeHrHysteresisMin: 5,
+                preSleepLeadMin: Int(d(prefs.boostPreSleepLeadMin)),
+                sleepHysteresisMin: Int(d(prefs.boostSleepHysteresisMin)),
+                wakeHrHysteresisMin: Int(d(prefs.boostWakeHrHysteresisMin)),
                 mlMealLikely: BoostActivityStore.shared.loopSignals.mlMealLikely,
                 nowMs: nowMs,
                 autoBySleep: prefs.boostNightModeAutoBySleep,
@@ -387,7 +392,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
             autoBySleep: prefs.boostNightModeAutoBySleep,
             nowMs: nowMs,
             lastBoundaryExitMs: lastBoundaryExitMs,
-            holdMin: BoostV5Adapter.sleepBoundaryHoldMin
+            holdMin: BoostV5Adapter.sleepBoundaryHoldMin(prefs)
         )
         let inBed = sleepSignals.detectorAsleep
         // Morning lie-in, computed locally from this cycle's steps rather than from the stored
@@ -432,13 +437,13 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
             learnedEnd: effectiveNightEnd, steps60: Double(steps60), sleepInSteps: d(prefs.boostSleepInSteps),
             lastWakeMs: BoostActivityStore.lastGenuineWakeMs
         )
-        // Frozen-HR guard (AAPS 220d747d4d). A run of bit-identical readings across the 15-minute
+        // Frozen-HR guard (AAPS 220d747d4d). A run of bit-identical readings across the
         // averaging window is a stuck sensor value, not a heartbeat. Trusting a stuck elevated value
         // mis-fires resistance every cycle. Pass 0, which the classifier reads as no HR signal: no
         // HR-driven modifier, and with HR integration on the inactivity raise is withheld, since a
         // stuck value is not evidence of rest (AAPS a33752c9aa #12).
         let hrFrozen = ActivityClassifier.isHrWindowFrozen(
-            readings: hrReadings, nowMs: nowMs, windowMinutes: 15
+            readings: hrReadings, nowMs: nowMs, windowMinutes: hrWindow
         )
         if hrFrozen {
             debug(.healthKit, "Boost activity: HR window frozen at \(avgHr) bpm — treating HR as unavailable")
