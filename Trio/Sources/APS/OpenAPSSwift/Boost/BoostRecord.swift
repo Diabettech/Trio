@@ -494,7 +494,7 @@ final class BoostRecordStore {
         ) -> BoostRecord {
             let decision = result.decision
             let snap = BoostActivityStore.shared.snapshot.flatMap { $0.isFresh(at: clock) ? $0 : nil }
-            let activityPct = mode == .active ? BoostActivityStore.dosingProfilePercent(snap, trioCustomOrefVariables) : 100
+            let activityPct = mode == .active ? BoostActivityStore.activityProfilePercent(snap, trioCustomOrefVariables) : 100
             var raises = d.raises.map(\.rawValue)
             if activityPct > 100 { raises.insert(BoostRaise.inactivity.rawValue, at: 0) }
             // The dosing ISF is stated only in V1's reason ("Dosing sensitivity: 40.23 …").

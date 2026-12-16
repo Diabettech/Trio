@@ -59,11 +59,12 @@ import Testing
         (0 ..< 48).map { tick(value, $0) }
     }
 
-    private func variables(smbIsOff: Bool = false, tdd: Decimal = 0) -> TrioCustomOrefVariables {
+    private func variables(smbIsOff: Bool = false, tdd: Decimal = 0, override: Decimal? = nil) -> TrioCustomOrefVariables {
         TrioCustomOrefVariables(
             average_total_data: tdd, weightedAverage: tdd, currentTDD: tdd, past2hoursAverage: 0, date: now,
-            overridePercentage: 100, useOverride: false, duration: 0, unlimited: false, overrideTarget: 0,
-            smbIsOff: smbIsOff, advancedSettings: false, isfAndCr: false, isf: false, cr: false,
+            overridePercentage: override ?? 100, useOverride: override != nil, duration: 0, unlimited: true,
+            overrideTarget: 0,
+            smbIsOff: smbIsOff, advancedSettings: false, isfAndCr: false, isf: override != nil, cr: false,
             smbIsScheduledOff: false, start: 0, end: 0, smbMinutes: 30, uamMinutes: 30
         )
     }
@@ -76,7 +77,8 @@ import Testing
         boostMaxIOB: Decimal = 12,
         dynamicIsf: DynamicIsfState = .off,
         tdd: Decimal = 0,
-        autosens: Decimal = 1.0
+        autosens: Decimal = 1.0,
+        override: Decimal? = nil
     ) throws -> Determination? {
         let readingTime = now.addingTimeInterval(-1800)
         let readings = [BloodGlucose(
@@ -97,7 +99,7 @@ import Testing
                 lastCalIndex: nil, device: "test"
             ),
             microBolusAllowed: true,
-            trioCustomOrefVariables: variables(smbIsOff: smbIsOff, tdd: tdd),
+            trioCustomOrefVariables: variables(smbIsOff: smbIsOff, tdd: tdd, override: override),
             currentTime: now,
             boostV1Context: mode == .active ? .preview : nil,
             boostGlucose: readings
@@ -268,7 +270,12 @@ import Testing
         v.overridePercentage = 100
         #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 80)
         v.overridePercentage = 50
-        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 100)
+        #expect(BoostActivityStore.activityProfilePercent(snap, v) == 100)
+        // AAPS's profileSwitch: the override's percentage takes the activity percentage's place.
+        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 50)
+        #expect(BoostActivityStore.dosingProfilePercent(nil, v) == 50)
+        v.useOverride = false
+        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 80)
     }
 
     @Test("Targets are held to AAPS's limits, and the activity target applies only with no temp target") func targets() {
@@ -293,5 +300,19 @@ import Testing
         #expect(!lyumjev([bolus(5, "fiasp"), bolus(60, "lyumjev")]))
         #expect(lyumjev([bolus(5, nil), bolus(60, "lyumjev")])) // an event that names no insulin is passed over
         #expect(!lyumjev([]))
+    }
+
+    @Test("An override's percentage reaches V1 twice, as an AAPS profile switch percentage does") func overridePercentTwice() throws {
+        let base = try #require(try run(.active, tdd: 40))
+        let baseBasal = try #require(base.boostV1?.currentBasal)
+        let baseIsf = try #require(base.isf)
+        // 50%: the override halves the basal and doubles the ISF, and Boost applies the percentage again.
+        let half = try #require(try run(.active, tdd: 40, override: 50))
+        #expect(abs(try #require(half.boostV1?.currentBasal) - baseBasal * 0.25) < 1E-9)
+        #expect(abs(try #require(half.isf) - baseIsf * 4) <= 0.2)
+        // 120%: 1.44 times the basal, the ISF divided by 1.44.
+        let raised = try #require(try run(.active, tdd: 40, override: 120))
+        #expect(abs(try #require(raised.boostV1?.currentBasal) - baseBasal * 1.44) < 1E-9)
+        #expect(abs(try #require(raised.isf) - baseIsf / 1.44) <= 0.2)
     }
 }
