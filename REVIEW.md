@@ -74,8 +74,12 @@ checklist in the global instructions and items 23 to 27 below.
 8. Boost state is read and written through the atomic `mutateState`, never a separate load and
    save, so an overlapping scheduled loop and post-bolus determination cannot both act on the same
    state.
-9. A new dosing preference is clamped to its slider range on decode in `Preferences.swift`, so an
-   imported or corrupted settings file cannot feed an out-of-range or zero divisor to the engine.
+9. Every Boost preference has the AAPS key's default, and its slider and its clamp on decode in
+   `Preferences.swift` both use the AAPS key's range, so an imported or corrupted settings file cannot
+   feed an out-of-range value or a zero divisor to the engine. `BoostSettingsAapsTests` checks the
+   defaults and the decode clamps against a table produced by `BoostPort/scripts/aaps_boost_settings.py`
+   at the synced AAPS tag, and fails on a Boost field that is in neither the table nor its Trio-only or
+   state lists; the slider ranges are checked by eye against the same table.
    Auto-config may seed a cap only while the per-knob user-touched flag is unset. The one exception is
    Re-run auto-config, which the person previews and confirms: it sets a cap at its default from history
    even where the flag is on, and clears the flag on the caps it writes (`AutoConfigRerunTests`).
@@ -94,7 +98,14 @@ checklist in the global instructions and items 23 to 27 below.
 13. Parity is measured against the AAPS build the developer runs, named by branch or commit in the
     commit message, not against upstream AndroidAPS. A deliberate divergence from the Kotlin goes
     in its own commit after the faithful port and is recorded in the differences section of
-    `BOOST.md`.
+    `BOOST.md`. At every AAPS sync: rerun `aaps_boost_settings.py` at the new tag (exit status 0 means
+    every numeric and on/off AAPS Boost key is mapped or listed as not ported; it lists the String
+    keys, such as HH:mm times, for checking by hand) and paste its table into
+    `BoostSettingsAapsTests`; then compare auto-config, the dosing host around the engines and the
+    settings and help texts with the tag, and either fix each difference or record it in `BOOST.md`
+    with its direction for insulin. A feature the port leaves out on purpose is checked at every place
+    AAPS uses it (onboarding, re-derivation, Reset, Re-run, the screens and the help texts), not only
+    where AAPS computes it.
 
 ## Adaptive Smoothing
 
@@ -172,6 +183,7 @@ checklist in the global instructions and items 23 to 27 below.
 | Composed-floor wiring never compiled: missing pbxproj entry, `import BoostV5Core`, argument order, hidden by a piped exit code (`bf4834c8e`) | Items 17 and 18; `ComposedFloorTests` for the gate decision |
 | Auto-config file missing from pbxproj and wrongly imported (`8209f6134`) | Item 17 |
 | Upstream's PumpStatusStorageTests "A suspend and resume are stored in order" failed once in a full serial Trio Tests run on 29 November 2026 (two rows in swapped order) and passed 6 of 6 alone, three times on boost-step-feeds and three on boost-in-trio 3c58898a6: a flake under load, not Boost | Pre-existing; nothing yet. Run alone before calling a failure in it real |
+| Reset auto-config values left a lowered tranche release threshold where AAPS puts it back to 0.48, because Trio does not derive the threshold and the port left it out of Reset too; found by a tester, 16 December 2026. An audit the same day found the primer route defaulting on against AAPS off, tranche and step ranges different from AAPS, and 14 Boost settings read from the file with no range | Items 9 and 13; `BoostSettingsAapsTests`, `AutoConfigRerunTests` "testResetPutsALoweredTrancheThresholdBackAndLeavesARaisedOne" |
 | Hosted Boost tests read the host app's live activity snapshot, 8 December 2026: `BoostV1DeterminationTests` "The V1 tiers see the set Boost max IOB" failed every run after about 01:00, because the simulator's own sleep detector wrote a SLEEPING snapshot dated now, and the 30-minute freshness check (`now.timeIntervalSince(snap.updatedAt) <= 1800`) accepts a snapshot dated after the test's fixed October clock, so the gate closed on `sleep`. Setting the snapshot to nil in the test did not clear it. It passed again at 09:40 | Fixed 15 December 2026: a snapshot is fresh only within 30 minutes either side of the clock (`BoostActivitySnapshot.isFresh`), and setting it to nil clears it; `BoostLieInStepFeedTests` "A snapshot is fresh within 30 minutes either side of the clock, and nil clears it". A Boost-tier test that fails at night is still checked against the gate's `closedBy` before it is called a fault |
 | Upstream moved the app to synchronized folders (nightscout dev, November 2026); the 29 November sync kept explicit entries only for the 24 BoostV5Core and 3 smoothing sources (`b57796a35`) | Item 17, by hand; the package build compiles the core directory whole, so only the full simulator build (item 18) catches a core file missing from the project |
 | Ported against upstream AAPS rather than the running build: stale v9 hypo model, HR-only sleep detector, a boost window prototyped and reverted (`AUDIT.md`, `9e54a08da`) | Items 11 and 13 |

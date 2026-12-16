@@ -12,7 +12,7 @@ final class AutoConfigRerunTests: XCTestCase {
         .cumulativeSmbCap60Min: 10.0, .boostBolus: 2.5, .primerCapU: 0
     ]
     private let defaultSwitches: [BoostAutoConfigKnob: Bool] = [
-        .fastCarbConfirm: true, .aggressiveEarlyConfirm: false, .velocityBudgetFloor: false, .primerTbrFallback: true
+        .fastCarbConfirm: true, .aggressiveEarlyConfirm: false, .velocityBudgetFloor: false, .primerTbrFallback: false
     ]
 
     private func suggestion(tbr70: Double, sev54: Double) throws -> BoostV5AutoConfig.Suggestion {
@@ -54,9 +54,16 @@ final class AutoConfigRerunTests: XCTestCase {
         XCTAssertFalse(Apply.resetSwitch(.velocityBudgetFloor, current: true, defaultValue: false))
         // Default on, turned off by hand: less insulin, kept.
         XCTAssertFalse(Apply.resetSwitch(.fastCarbConfirm, current: false, defaultValue: true))
-        // The primer's temp-basal route: off is the more-insulin side.
-        XCTAssertTrue(Apply.resetSwitch(.primerTbrFallback, current: false, defaultValue: true))
-        XCTAssertTrue(Apply.resetSwitch(.primerTbrFallback, current: true, defaultValue: true))
+        // The primer's temp-basal route: off is the more-insulin side and the default (AAPS), so Reset
+        // leaves either value.
+        XCTAssertFalse(Apply.resetSwitch(.primerTbrFallback, current: false, defaultValue: false))
+        XCTAssertTrue(Apply.resetSwitch(.primerTbrFallback, current: true, defaultValue: false))
+    }
+
+    func testResetPutsALoweredTrancheThresholdBackAndLeavesARaisedOne() {
+        XCTAssertEqual(Apply.resetTrancheThreshold(current: 0.30, defaultValue: 0.48), 0.48)
+        XCTAssertEqual(Apply.resetTrancheThreshold(current: 0.65, defaultValue: 0.48), 0.65)
+        XCTAssertEqual(Apply.resetTrancheThreshold(current: 0.48, defaultValue: 0.48), 0.48)
     }
 
     func testRerunIsAllowedAfterAResetWithNothingRaisedOrFiveDaysAfterTheLastRun() {
@@ -89,7 +96,7 @@ final class AutoConfigRerunTests: XCTestCase {
     }
 
     func testRerunSetsSwitchesAtTheirDefaultAndKeepsOthers() throws {
-        // Well controlled, so the suggestion moves every switch off its default.
+        // Well controlled, so the suggestion turns the opt-in switches on and leaves the primer route off.
         let s = try suggestion(tbr70: 1.0, sev54: 0.1)
         XCTAssertTrue(s.aggressiveEarlyConfirm)
         XCTAssertTrue(s.velocityBudgetFloor)
@@ -99,9 +106,13 @@ final class AutoConfigRerunTests: XCTestCase {
         XCTAssertEqual(p.switches[.primerTbrFallback], false)
         // Off their default: kept.
         XCTAssertEqual(p.switches[.fastCarbConfirm], false)
-        let kept = plan(s, tbr70: 1.0, sev54: 0.1, switches: [.aggressiveEarlyConfirm: true, .primerTbrFallback: false])
+        let kept = plan(s, tbr70: 1.0, sev54: 0.1, switches: [.aggressiveEarlyConfirm: true, .primerTbrFallback: true])
         XCTAssertEqual(kept.switches[.aggressiveEarlyConfirm], true)
-        XCTAssertEqual(kept.switches[.primerTbrFallback], false)
+        XCTAssertEqual(kept.switches[.primerTbrFallback], true)
+        // Not well controlled: the route at its default (off) is set from history to the temp basal.
+        let loose = try suggestion(tbr70: 2.0, sev54: 0.2)
+        XCTAssertTrue(loose.primerTbrFallback)
+        XCTAssertEqual(plan(loose, tbr70: 2.0, sev54: 0.2).switches[.primerTbrFallback], true)
     }
 
     func testRerunWorksOutAgainACumulativeCapAutoConfigWroteAndKeepsOneThePersonSet() throws {

@@ -1194,11 +1194,13 @@ final class BaseAPSManager: APSManager, Injectable {
     ) -> [BoostAutoConfigRow] {
         func num(_ k: BoostAutoConfigKnob, _ p: Preferences) -> String { String(format: "%.2f", boostKnobValue(k, p)) }
         func sw(_ k: BoostAutoConfigKnob, _ p: Preferences) -> String { boostSwitch(k, p) ? "On" : "Off" }
+        func tranche(_ p: Preferences) -> String { String(format: "%.2f", Double(truncating: p.boostV5TrancheThreshold as NSNumber)) }
         return BoostAutoConfigKnob.doubleKnobs.map {
             BoostAutoConfigRow(title: boostKnobTitle($0), now: num($0, now), new: num($0, after), held: held.contains($0))
-        } + BoostAutoConfigKnob.booleanKnobs.map {
-            BoostAutoConfigRow(title: boostKnobTitle($0), now: sw($0, now), new: sw($0, after), held: false)
-        }
+        } + [BoostAutoConfigRow(title: "Tranche release threshold", now: tranche(now), new: tranche(after), held: false)]
+            + BoostAutoConfigKnob.booleanKnobs.map {
+                BoostAutoConfigRow(title: boostKnobTitle($0), now: sw($0, now), new: sw($0, after), held: false)
+            }
     }
 
     /// Whether Reset would change anything, compared on the values rather than their two-decimal display.
@@ -1207,6 +1209,7 @@ final class BaseAPSManager: APSManager, Injectable {
         return BoostAutoConfigKnob.doubleKnobs.contains {
             abs(boostKnobValue($0, next) - boostKnobValue($0, p)) > BoostV5AutoConfigApply.defaultEps
         } || BoostAutoConfigKnob.booleanKnobs.contains { boostSwitch($0, next) != boostSwitch($0, p) }
+            || next.boostV5TrancheThreshold != p.boostV5TrancheThreshold
     }
 
     /// Every managed setting that gives more insulin than its factory default put back to the default; lowered
@@ -1224,6 +1227,11 @@ final class BaseAPSManager: APSManager, Injectable {
                 BoostV5AutoConfigApply.resetSwitch(k, current: boostSwitch(k, p), defaultValue: boostSwitch(k, stock)),
                 &next
             )
+        }
+        let tranche = Double(truncating: p.boostV5TrancheThreshold as NSNumber)
+        let trancheDefault = Double(truncating: stock.boostV5TrancheThreshold as NSNumber)
+        if BoostV5AutoConfigApply.resetTrancheThreshold(current: tranche, defaultValue: trancheDefault) != tranche {
+            next.boostV5TrancheThreshold = stock.boostV5TrancheThreshold
         }
         return next
     }
@@ -1767,12 +1775,12 @@ final class BaseAPSManager: APSManager, Injectable {
                 markResolved(.velocityBudgetFloor)
             }
             if !resolved(.primerTbrFallback) {
-                if prefs.boostV5PrimerTbrFallback == stock.boostV5PrimerTbrFallback {
-                    prefs.boostV5PrimerTbrFallback = s.primerTbrFallback
-                    BoostRedriveStore.recordWrittenBool(.primerTbrFallback, s.primerTbrFallback)
-                    if s.primerTbrFallback != stock.boostV5PrimerTbrFallback {
-                        booleanApplied.append("primerTbrFallback=\(s.primerTbrFallback)")
-                    }
+                // Written whatever it holds: on was Trio's default until 16 December 2026 (AAPS's is off) and
+                // the route has had no switch on screen since 15 November 2026, so either value is a default.
+                prefs.boostV5PrimerTbrFallback = s.primerTbrFallback
+                BoostRedriveStore.recordWrittenBool(.primerTbrFallback, s.primerTbrFallback)
+                if s.primerTbrFallback != stock.boostV5PrimerTbrFallback {
+                    booleanApplied.append("primerTbrFallback=\(s.primerTbrFallback)")
                 }
                 markResolved(.primerTbrFallback)
             }

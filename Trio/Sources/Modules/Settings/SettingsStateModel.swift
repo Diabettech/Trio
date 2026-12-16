@@ -38,7 +38,7 @@ extension Settings {
         @Published var boostBolus: Decimal = 2.5
         @Published var boostInsulinReqPct: Decimal = 50
         @Published var boostScale: Decimal = 1.0
-        @Published var boostV5PrimerTbrFallback: Bool = true
+        @Published var boostV5PrimerTbrFallback: Bool = false
         @Published var boostV5PrimerBolusMode: Bool = false
         @Published var boostV5ConfirmTranche: Bool = false
         @Published var boostV5TrancheFraction: Decimal = 0.5

@@ -597,7 +597,7 @@ public enum BoostV5AutoConfigApply {
     /// value that differs from auto-config's last write was set by someone else and is kept.
     /// Trio-specific: the move back to the bolus also needs a record that auto-config wrote the
     /// temp basal. AAPS takes an unrecorded value as its own because it has no screen entry for the
-    /// route; Trio's settings have one, so an unrecorded temp basal may be the person's choice.
+    /// route; Trio's settings had one until 15 November 2026, so an unrecorded temp basal may be the person's choice.
     public static func resolvePrimerRoute(
         wellControlled: Bool,
         bgReadings: Int,
@@ -845,6 +845,13 @@ public enum BoostV5AutoConfigApply {
             ? current > defaultValue + defaultEps
             : current < defaultValue - defaultEps
         return raised ? defaultValue : current
+    }
+
+    /// Reset for the confirm-tranche release threshold (AAPS 6.4.4 counts it raised when lower, since a lower
+    /// threshold releases the held part more often): one below its default goes back. It is not a
+    /// `BoostAutoConfigKnob` because Trio does not derive it from history, so onboarding and Re-run leave it.
+    public static func resetTrancheThreshold(current: Double, defaultValue: Double) -> Double {
+        current < defaultValue - defaultEps ? defaultValue : current
     }
 
     /// Reset for a switch: one set to its more-insulin side, against its default, goes back to the default.
