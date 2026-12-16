@@ -230,12 +230,68 @@ import Testing
         p.curve = .ultraRapid
         prefs.useCustomPeakTime = true
         p.insulinPeakTime = 38
-        #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs) == 38)
+        #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs, lyumjev: false) == 38)
         p.insulinPeakTime = 20
-        #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs) == 30)
+        #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs, lyumjev: false) == 30)
         prefs.useCustomPeakTime = false
-        #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs) == 55)
+        #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs, lyumjev: false) == 55)
+        #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs, lyumjev: true) == 45)
         p.curve = .rapidActing
-        #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs) == 75)
+        #expect(BoostV1Determination.insulinPeakMinutes(profile: p, preferences: prefs, lyumjev: false) == 75)
+    }
+
+    @Test("A manual reading in the last 15 minutes blocks SMBs, as AAPS's calibration block does") func calibrationBlock() {
+        let now = Date(timeIntervalSince1970: 1_760_000_000)
+        func reading(_ minutesAgo: Double, manual: Bool) -> BloodGlucose {
+            let date = now.addingTimeInterval(-minutesAgo * 60)
+            return BloodGlucose(
+                sgv: manual ? nil : 120, date: Decimal(date.timeIntervalSince1970 * 1000), dateString: date,
+                glucose: manual ? 120 : nil
+            )
+        }
+        #expect(BoostV1Determination.calibrationBlocked([reading(5, manual: true)], now: now))
+        #expect(!BoostV1Determination.calibrationBlocked([reading(16, manual: true)], now: now))
+        #expect(!BoostV1Determination.calibrationBlocked([reading(5, manual: false)], now: now))
+        #expect(!BoostV1Determination.calibrationBlocked([reading(-1, manual: true)], now: now))
+    }
+
+    @Test("The activity profile % applies only with no override percentage running") func activityPercentAtOverride() {
+        let snap = BoostActivitySnapshot(
+            steps30min: 0, steps60min: 0, latestHeartRate: 0, restingHeartRate: 0,
+            exerciseActive: true, inPostExerciseWindow: false, asleep: false,
+            exerciseState: "active", profilePercent: 80, targetBgMgdl: 150, updatedAt: now
+        )
+        var v = variables()
+        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 80)
+        #expect(BoostActivityStore.dosingProfilePercent(nil, v) == 100)
+        v.useOverride = true
+        v.overridePercentage = 100
+        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 80)
+        v.overridePercentage = 50
+        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 100)
+    }
+
+    @Test("Targets are held to AAPS's limits, and the activity target applies only with no temp target") func targets() {
+        typealias D = BoostV1Determination
+        #expect(D.engineTargets(minBg: 60, maxBg: 250, tempTargetSet: false, activityTargetMgdl: nil) == (72, 200))
+        #expect(D.engineTargets(minBg: 190, maxBg: 300, tempTargetSet: true, activityTargetMgdl: nil) == (180, 270))
+        #expect(D.engineTargets(minBg: 100, maxBg: 100, tempTargetSet: false, activityTargetMgdl: 150) == (150, 150))
+        #expect(D.engineTargets(minBg: 120, maxBg: 120, tempTargetSet: true, activityTargetMgdl: 150) == (120, 120))
+    }
+
+    @Test("The cycle context reads Lyumjev from the newest bolus that names its insulin") func lyumjevFromHistory() {
+        func bolus(_ minutesAgo: Double, _ insulin: String?) -> PumpHistoryEvent {
+            PumpHistoryEvent(
+                id: UUID().uuidString, type: .bolus, timestamp: now.addingTimeInterval(-minutesAgo * 60), amount: 0.5,
+                isSMB: true, insulinType: insulin
+            )
+        }
+        func lyumjev(_ history: [PumpHistoryEvent]) -> Bool {
+            BoostV1CycleContext.from(pumpHistory: history, clock: now, persistState: false).lyumjev
+        }
+        #expect(lyumjev([bolus(5, "lyumjev"), bolus(60, "novolog")]))
+        #expect(!lyumjev([bolus(5, "fiasp"), bolus(60, "lyumjev")]))
+        #expect(lyumjev([bolus(5, nil), bolus(60, "lyumjev")])) // an event that names no insulin is passed over
+        #expect(!lyumjev([]))
     }
 }

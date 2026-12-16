@@ -85,6 +85,13 @@ enum DosingEngine {
         return false
     }
 
+    /// The master SMB-off flag or the scheduled SMB-off window: Trio's counterpart of AAPS's SMB setting
+    /// being off, which removes the microbolus permission from Boost's engines.
+    static func smbSwitchedOff(trioCustomOrefVariables: TrioCustomOrefVariables, clock: Date) throws -> Bool {
+        if trioCustomOrefVariables.smbIsOff { return true }
+        return try isSmbScheduledOff(trioCustomOrefVariables: trioCustomOrefVariables, clock: clock)
+    }
+
     /// The explicit, user-facing "back off — no SMB" levers, extracted from `isProfileSmbEnabled`:
     /// the master SMB-off flag, the scheduled SMB-off window, and a high temp target when the user
     /// has not enabled "Allow SMB with high temp target". Kept separate from the positive
@@ -97,11 +104,7 @@ enum DosingEngine {
         trioCustomOrefVariables: TrioCustomOrefVariables,
         clock: Date
     ) throws -> Bool {
-        if trioCustomOrefVariables.smbIsOff {
-            return true
-        }
-
-        if try isSmbScheduledOff(trioCustomOrefVariables: trioCustomOrefVariables, clock: clock) {
+        if try smbSwitchedOff(trioCustomOrefVariables: trioCustomOrefVariables, clock: clock) {
             return true
         }
 

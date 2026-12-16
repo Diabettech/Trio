@@ -186,7 +186,8 @@ extension PumpEventStored {
             amount: Decimal(algorithmValue: amount.doubleValue),
             duration: 0,
             isSMB: bolus.isSMB,
-            isExternal: bolus.isExternal
+            isExternal: bolus.isExternal,
+            insulinType: insulinType // Boost reads Lyumjev from it for the insulin peak (AAPS 45 min)
         )
     }
 

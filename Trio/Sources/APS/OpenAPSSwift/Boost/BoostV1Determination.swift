@@ -7,8 +7,13 @@ struct BoostV1CycleContext {
     var recentSmbVolume60Min: Double
     var timeSinceLastSmbMin: Double
     var persistState: Bool
+    /// The newest pump event that names its insulin names Lyumjev. Trio's insulin curve folds Lyumjev and
+    /// Fiasp into one ultra-rapid model; AAPS gives them different peaks.
+    var lyumjev: Bool
 
-    static let preview = BoostV1CycleContext(recentSmbVolume60Min: 0, timeSinceLastSmbMin: 720, persistState: false)
+    static let preview = BoostV1CycleContext(
+        recentSmbVolume60Min: 0, timeSinceLastSmbMin: 720, persistState: false, lyumjev: false
+    )
 
     /// AAPS recentSmbVolume60Min / timeSinceLastSmbMin: SMBs only, summed over the last 60 minutes,
     /// minutes since the latest capped at 720 (720 when there is none).
@@ -20,7 +25,11 @@ struct BoostV1CycleContext {
             .reduce(0.0) { $0 + (($1.amount ?? 0) as NSDecimalNumber).doubleValue }
         let since = smbEvents.map(\.timestamp).max()
             .map { min(720.0, clock.timeIntervalSince($0) / 60.0) } ?? 720.0
-        return BoostV1CycleContext(recentSmbVolume60Min: recent, timeSinceLastSmbMin: since, persistState: persistState)
+        let insulin = pumpHistory.filter { $0.insulinType != nil && $0.timestamp <= clock }.max { $0.timestamp < $1.timestamp }
+        return BoostV1CycleContext(
+            recentSmbVolume60Min: recent, timeSinceLastSmbMin: since, persistState: persistState,
+            lyumjev: insulin?.insulinType == "lyumjev"
+        )
     }
 }
 
@@ -48,6 +57,11 @@ struct BoostV1Telemetry: Equatable {
     /// The current basal V1 was given (override and activity profile applied, AAPS current_basal), which the
     /// recovery-target cap on a high temp measures from.
     var currentBasal: Double
+    /// AAPS's microBolusAllowed: false with SMBs switched off, in night mode, or inside the calibration block.
+    /// The V6 engine's SMB pre-check and the override seam read it.
+    var smbPermission: Bool
+    var nightModeSuppressed: Bool
+    var calibrationBlocked: Bool
 }
 
 /// Runs AAPS's V1 Boost engine (BoostV1Engine, a parity-checked port of DetermineBasalBoost) as the
@@ -70,18 +84,35 @@ enum BoostV1Determination {
         return recent.min().map(Double.init) ?? 999
     }
 
-    /// AAPS insulin peak for Boost: the insulin's peak in whole minutes, coerced to 30…75.
-    static func insulinPeakMinutes(profile: Profile, preferences: Preferences) -> Int {
+    /// AAPS insulin peak for Boost: the insulin's peak in whole minutes, coerced to 30…75. AAPS's insulins
+    /// peak at 75 (rapid-acting), 55 (Fiasp) and 45 (Lyumjev); until 16 December 2026 Trio gave Lyumjev 55.
+    static func insulinPeakMinutes(profile: Profile, preferences: Preferences, lyumjev: Bool) -> Int {
         let peak: Double
         if preferences.useCustomPeakTime {
             peak = dbl(profile.insulinPeakTime)
         } else {
             switch profile.curve {
-            case .ultraRapid: peak = 55
+            case .ultraRapid: peak = lyumjev ? 45 : 55
             default: peak = 75
             }
         }
         return min(max(Int(peak.rounded()), 30), 75)
+    }
+
+    /// The engine's targets after AAPS's hard limits and the activity target, which applies only with no temp
+    /// target set.
+    static func engineTargets(
+        minBg: Decimal, maxBg: Decimal, tempTargetSet: Bool, activityTargetMgdl: Double?
+    ) -> (minBg: Decimal, maxBg: Decimal) {
+        if !tempTargetSet, let raised = activityTargetMgdl { return (Decimal(raised), Decimal(raised)) }
+        return (min(max(minBg, 72), 180), min(max(maxBg, 72), tempTargetSet ? 270 : 200))
+    }
+
+    /// AAPS's calibration SMB block: no SMB for 15 minutes after a finger-stick or sensor calibration. Trio
+    /// stores a Dexcom G7 calibration and a manual glucose entry as a manual reading, which reaches the
+    /// algorithm with no sensor value; a G6 calibration is not reported to Trio.
+    static func calibrationBlocked(_ glucose: [BloodGlucose], now: Date) -> Bool {
+        glucose.contains { $0.sgv == nil && $0.glucose != nil && $0.dateString > now - 900 && $0.dateString <= now }
     }
 
     /// AAPS LoopPlugin's "safety check for multiple SMBs", which runs after the APS has returned and
@@ -170,22 +201,28 @@ enum BoostV1Determination {
 
         // Activity profile % from the classifier snapshot, fresh-guarded (`isFresh`), as the stock
         // Boost path reads it. 100 means none.
-        let profilePercent: Double = {
-            guard let snap = BoostActivityStore.shared.snapshot,
-                  snap.isFresh(at: currentTime) else { return 100 }
-            return snap.profilePercent
-        }()
+        let freshSnap = BoostActivityStore.shared.snapshot.flatMap { $0.isFresh(at: currentTime) ? $0 : nil }
+        let profilePercent = BoostActivityStore.dosingProfilePercent(freshSnap, trioCustomOrefVariables)
         let profileScale = profilePercent / 100.0
 
         // Targets: the profile's (a temp target is already in them), an override target in its place
         // when one is set, then the V6 pre-meal target, lower only.
         var minBg = profile.minBg ?? 100
         var maxBg = profile.maxBg ?? minBg
+        let profileTarget = (minBg + maxBg) / 2 // before the activity and pre-meal targets
         let overrideTarget = trioCustomOrefVariables.overrideTarget
-        if trioCustomOrefVariables.useOverride, overrideTarget != 0, overrideTarget != 6, !(profile.temptargetSet ?? false) {
+        var tempTargetSet = profile.temptargetSet ?? false
+        if trioCustomOrefVariables.useOverride, overrideTarget != 0, overrideTarget != 6, !tempTargetSet {
             minBg = overrideTarget
             maxBg = overrideTarget
+            tempTargetSet = true // an override's target stands for a temp target (13 December 2026)
         }
+        // AAPS's hard limits on the targets (BOOST_LIMIT_MIN_BG 72 to 180, MAX_BG 72 to 200, a temp target's
+        // maximum 72 to 270), then the activity classifier's target (150 exercising, 160 for resistance) when
+        // no temp target is set. Until 16 December 2026 Trio applied neither.
+        (minBg, maxBg) = Self.engineTargets(
+            minBg: minBg, maxBg: maxBg, tempTargetSet: tempTargetSet, activityTargetMgdl: freshSnap?.targetBgMgdl
+        )
         let recentLow45 = BoostV5Adapter.recentLowBg45Min(glucose, now: currentTime)
         let preMeal = DeterminationGenerator.boostPreMealTarget(
             preferences: preferences,
@@ -244,7 +281,7 @@ enum BoostV1Determination {
             recoveryScale = recovery.activeRecoveryScale
         }
 
-        let insulinPeak = insulinPeakMinutes(profile: profile, preferences: preferences)
+        let insulinPeak = insulinPeakMinutes(profile: profile, preferences: preferences, lyumjev: context.lyumjev)
         let insulinDivisor = insulinPeak < 60 ? (90 - insulinPeak) + 30 : (90 - insulinPeak) + 40
         let recentLow60 = recentLowBg60Min(glucose, now: currentTime)
 
@@ -328,6 +365,26 @@ enum BoostV1Determination {
             clock: currentTime
         )) ?? false
 
+        // AAPS's microbolus permission, which both engines read: off with the SMB setting off (Trio's master
+        // switch and scheduled off-window), in night mode, and for 15 minutes after a finger-stick or
+        // calibration. AAPS removes it before the engine runs, so V1 takes its no-SMB path and sets its temp
+        // basal from the insulin required; until 16 December 2026 Trio let V1 size an SMB in night mode and
+        // removed the units afterwards, and had no calibration block.
+        let smbSwitchedOff = (try? DosingEngine.smbSwitchedOff(
+            trioCustomOrefVariables: trioCustomOrefVariables, clock: currentTime
+        )) ?? false
+        let calibrationBlocked = Self.calibrationBlocked(glucose, now: currentTime)
+        let night = BoostV5Adapter.nightMode(
+            bg: dbl(glucoseStatus.glucose),
+            cob: dbl(mealData.mealCOB),
+            preferences: preferences,
+            baseProfileTargetMgdl: dbl(profile.boostBaseTargetMgdl ?? profileTarget),
+            activeTempTargetMgdl: (profile.temptargetSet ?? false) ? profile.minBg.map { min(200, max(72, dbl($0))) } : nil,
+            sleepInActive: gate.sleepIn,
+            clock: currentTime
+        )
+        let smbPermission = microBolusAllowed && !smbSwitchedOff && !night.suppress && !calibrationBlocked
+
         let input = V1Inputs(
             glucoseStatus: V1GlucoseStatus(
                 glucose: dbl(glucoseStatus.glucose),
@@ -348,7 +405,7 @@ enum BoostV1Determination {
                 slopeFromMaxDeviation: dbl(mealData.slopeFromMaxDeviation),
                 slopeFromMinDeviation: dbl(mealData.slopeFromMinDeviation)
             ),
-            microBolusAllowed: microBolusAllowed && !leversOff,
+            microBolusAllowed: smbPermission && !leversOff,
             currentTime: currentTime.timeIntervalSince1970 * 1000,
             flatBGsDetected: false,
             ml: V1MlModels(hypoRisk: ml.hypoRisk, mealLikely: ml.mealLikely),
@@ -417,7 +474,10 @@ enum BoostV1Determination {
             cumulativeCapReached: cumulativeCap > 0 && context.recentSmbVolume60Min >= cumulativeCap,
             recentSmbVolume60Min: context.recentSmbVolume60Min,
             timeSinceLastSmbMin: context.timeSinceLastSmbMin,
-            currentBasal: currentBasal
+            currentBasal: currentBasal,
+            smbPermission: smbPermission,
+            nightModeSuppressed: night.suppress,
+            calibrationBlocked: calibrationBlocked
         )
         debug(
             .algorithm,

@@ -263,12 +263,9 @@ enum DeterminationGenerator {
         // Boost active mode: the activity profile % from the classifier snapshot (100 = none),
         // fresh-guarded (`isFresh`). Used for both basal scaling and the ISF 100/profile% scaling.
         let boostActive = preferences.boostMode == .active
-        let boostProfilePercent: Double = {
-            guard boostActive,
-                  let snap = BoostActivityStore.shared.snapshot,
-                  snap.isFresh(at: currentTime) else { return 100 }
-            return snap.profilePercent
-        }()
+        let boostProfilePercent = boostActive ? BoostActivityStore.dosingProfilePercent(
+            BoostActivityStore.shared.snapshot.flatMap { $0.isFresh(at: currentTime) ? $0 : nil }, trioCustomOrefVariables
+        ) : 100
 
         var basal = profile.currentBasal ?? profile.basalFor(time: currentTime)
         basal *= trioCustomOrefVariables.overrideFactor()

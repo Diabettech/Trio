@@ -116,6 +116,15 @@ final class BoostActivityStore: @unchecked Sendable {
         }
     }
 
+    /// The activity profile % dosing applies: the classifier's, and 100 while an override percentage other
+    /// than 100 runs. AAPS's classifier changes the profile only with the profile switch at 100%, and an
+    /// override's percentage is Trio's profile switch; until 16 December 2026 Trio stacked the two.
+    /// `snapshot` is the fresh snapshot, or nil.
+    static func dosingProfilePercent(_ snapshot: BoostActivitySnapshot?, _ variables: TrioCustomOrefVariables) -> Double {
+        if variables.useOverride, variables.overridePercentage != 100 { return 100 }
+        return snapshot?.profilePercent ?? 100
+    }
+
     /// V5 context flags for the adapter, guarding on freshness (`isFresh`). Stale → all false.
     func flags(now: Date) -> (exerciseActive: Bool, inPostExerciseWindow: Bool, asleep: Bool) {
         guard let snap = snapshot, snap.isFresh(at: now) else {

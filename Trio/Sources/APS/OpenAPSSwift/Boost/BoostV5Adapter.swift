@@ -363,8 +363,11 @@ enum BoostV5Adapter {
     /// base target; `activeTempTargetMgdl` is the active temp-target value (clamped to
     /// AAPS `LIMIT_TEMP_TARGET_BG` = 72–200 mg/dL) or nil when no TT is active.
     /// Returns whether to suppress and a short reason tag.
+    /// `bg` and `cob` are the cycle's glucose and carbs on board as the engine is given them, unrounded: AAPS
+    /// lifts night mode at any carbs on board above 0.
     static func nightMode(
-        determination: Determination,
+        bg: Double,
+        cob: Double,
         preferences: Preferences,
         baseProfileTargetMgdl: Double,
         activeTempTargetMgdl: Double?,
@@ -390,9 +393,9 @@ enum BoostV5Adapter {
             + Calendar.current.component(.minute, from: clock)
         let result = NightMode.evaluate(NightModeInputs(
             nowMinuteOfDay: nowMin,
-            bg: dbl(determination.bg) ?? 0,
+            bg: bg,
             profileTargetMgdl: baseProfileTargetMgdl,
-            cob: dbl(determination.cob) ?? 0,
+            cob: cob,
             activeTempTargetMgdl: activeTempTargetMgdl,
             sleepActive: sleepActive,
             sleepInActive: sleepInActive,
