@@ -115,13 +115,9 @@ public final class ConfirmTranche {
             return 0
         }
         let slope = prev.map { bg - $0 } ?? 0
-        let probability = Self.sigmoid(
-            Coefficients.intercept
-                + Coefficients.bgAtConfirm * p.bgAtConfirm
-                + Coefficients.riseSince * (bg - p.bgAtConfirm)
-                + Coefficients.maxRiseSince * (p.maxBgSince - p.bgAtConfirm)
-                + Coefficients.slopeNow * slope
-                + Coefficients.bgNow * bg
+        let probability = Self.releaseProbability(
+            bgConfirm: p.bgAtConfirm, riseSince: bg - p.bgAtConfirm, maxRiseSince: p.maxBgSince - p.bgAtConfirm,
+            slopeNow: slope, bgNow: bg
         )
         pending = nil
         return probability > releaseThreshold ? p.heldU : 0
@@ -131,13 +127,9 @@ public final class ConfirmTranche {
     public func probeProbability(bg: Double?) -> Double? {
         guard let p = pending, let bg, bg.isFinite else { return nil }
         let slope = lastBg.map { bg - $0 } ?? 0
-        return Self.sigmoid(
-            Coefficients.intercept
-                + Coefficients.bgAtConfirm * p.bgAtConfirm
-                + Coefficients.riseSince * (bg - p.bgAtConfirm)
-                + Coefficients.maxRiseSince * (max(p.maxBgSince, bg) - p.bgAtConfirm)
-                + Coefficients.slopeNow * slope
-                + Coefficients.bgNow * bg
+        return Self.releaseProbability(
+            bgConfirm: p.bgAtConfirm, riseSince: bg - p.bgAtConfirm,
+            maxRiseSince: max(p.maxBgSince, bg) - p.bgAtConfirm, slopeNow: slope, bgNow: bg
         )
     }
 
@@ -207,4 +199,138 @@ public final class ConfirmTranche {
     }
 
     private static func sigmoid(_ z: Double) -> Double { 1 / (1 + exp(-z)) }
+
+    /// The release rule's probability from its five features, shared with `TrancheThresholdDeriver` so the
+    /// threshold auto-config derives is scored on the quantity the controller compares it with.
+    public static func releaseProbability(
+        bgConfirm: Double, riseSince: Double, maxRiseSince: Double, slopeNow: Double, bgNow: Double
+    ) -> Double {
+        sigmoid(
+            Coefficients.intercept + Coefficients.bgAtConfirm * bgConfirm + Coefficients.riseSince * riseSince
+                + Coefficients.maxRiseSince * maxRiseSince + Coefficients.slopeNow * slopeNow + Coefficients.bgNow * bgNow
+        )
+    }
+}
+
+/// Derives the confirm-tranche release threshold from a person's own confirm episodes: a port of AAPS
+/// Boost 6.4.4 `TrancheThresholdDeriver`. Each first CONFIRMED cycle is scored with the tranche rule's
+/// probability ten minutes on and labelled by how far glucose went on to rise; the threshold is the grid
+/// value that best separates the episodes that stayed small from those that went large.
+public enum TrancheThresholdDeriver {
+    public static let lookbackDays = 45
+    static let offsetMs = 10.0 * 60000
+    static let forwardMs = 180.0 * 60000
+    static let largeMgdl = 75.0
+    static let smallMgdl = 30.0
+    public static let minLabelled = 15
+    public static let minPerClass = 5
+    /// 0.20 to 0.80 in steps of 0.05, the range of the setting.
+    public static let grid: [Double] = (0 ... 12).map { ((0.20 + 0.05 * Double($0)) * 100).rounded() / 100 }
+
+    public enum Label: Sendable { case small, large }
+
+    public struct Episode: Equatable, Sendable {
+        public let confirmMs: Double
+        public let bgConfirm: Double
+        public let bgNow: Double
+        public let riseSince: Double
+        public let maxRiseSince: Double
+        public let slopeNow: Double
+        public let peak: Double
+        public let p: Double
+        public let label: Label?
+    }
+
+    public enum Shortfall: Sendable { case none, tooFewLabelled, classTooSmall }
+
+    public struct Derivation: Equatable, Sendable {
+        public let episodes: [Episode]
+        public let nSmall: Int
+        public let nLarge: Int
+        public let threshold: Double?
+        public let youdenJ: Double?
+        public let shortfall: Shortfall
+        public var nLabelled: Int { nSmall + nLarge }
+    }
+
+    /// The first CONFIRMED cycle after a cycle in any other state. The first cycle of all has no predecessor
+    /// and is not counted.
+    public static func confirmOnsets(_ cycles: [(ms: Double, state: String?)]) -> [Double] {
+        let c = cycles.sorted { $0.ms < $1.ms }
+        return zip(c, c.dropFirst()).compactMap { prev, cur in
+            cur.state == "CONFIRMED" && prev.state != "CONFIRMED" ? cur.ms : nil
+        }
+    }
+
+    public static func episodes(confirmTimesMs: [Double], glucose: [(ms: Double, mgdl: Double)]) -> [Episode] {
+        let g = glucose.filter { $0.mgdl.isFinite && $0.mgdl > 0 }.sorted { $0.ms < $1.ms }
+        let ts = g.map(\.ms)
+        let bg = g.map(\.mgdl)
+        var out: [Episode] = []
+        for t0 in confirmTimesMs {
+            let j = bisectRight(ts, t0) - 1
+            let m = bisectRight(ts, t0 + offsetMs) - 1
+            if j < 1 || m <= j || m >= ts.count - 12 { continue }
+            let b = bisectRight(ts, t0 + forwardMs)
+            if b - j < 14 { continue }
+            guard let segMax = bg[j ..< b].max(), let winMax = bg[j ... m].max() else { continue }
+            let rise = bg[m] - bg[j]
+            let maxRise = winMax - bg[j]
+            let slope = bg[m] - bg[m - 1]
+            let peak = segMax - bg[j]
+            out.append(Episode(
+                confirmMs: t0, bgConfirm: bg[j], bgNow: bg[m], riseSince: rise, maxRiseSince: maxRise, slopeNow: slope,
+                peak: peak,
+                p: ConfirmTranche.releaseProbability(
+                    bgConfirm: bg[j], riseSince: rise, maxRiseSince: maxRise, slopeNow: slope, bgNow: bg[m]
+                ),
+                label: peak >= largeMgdl ? .large : peak < smallMgdl ? .small : nil
+            ))
+        }
+        return out
+    }
+
+    /// Share of small episodes withheld at `t` less the share of large ones withheld; withheld is p <= t.
+    public static func youden(_ episodes: [Episode], _ t: Double) -> Double {
+        let small = episodes.filter { $0.label == .small }
+        let large = episodes.filter { $0.label == .large }
+        let ws = Double(small.filter { $0.p <= t }.count) / Double(max(small.count, 1))
+        let wl = Double(large.filter { $0.p <= t }.count) / Double(max(large.count, 1))
+        return ws - wl
+    }
+
+    public static func derive(confirmTimesMs: [Double], glucose: [(ms: Double, mgdl: Double)]) -> Derivation {
+        fromEpisodes(episodes(confirmTimesMs: confirmTimesMs, glucose: glucose))
+    }
+
+    public static func fromEpisodes(_ eps: [Episode]) -> Derivation {
+        let nSmall = eps.filter { $0.label == .small }.count
+        let nLarge = eps.filter { $0.label == .large }.count
+        let shortfall: Shortfall = nSmall + nLarge < minLabelled ? .tooFewLabelled
+            : nSmall < minPerClass || nLarge < minPerClass ? .classTooSmall : .none
+        guard shortfall == .none else {
+            return Derivation(episodes: eps, nSmall: nSmall, nLarge: nLarge, threshold: nil, youdenJ: nil, shortfall: shortfall)
+        }
+        var bestT = grid[0]
+        var bestJ = -Double.infinity
+        for t in grid {
+            let j = youden(eps, t)
+            if j > bestJ { // strict: a tie keeps the lower value
+                bestJ = j
+                bestT = t
+            }
+        }
+        return Derivation(episodes: eps, nSmall: nSmall, nLarge: nLarge, threshold: bestT, youdenJ: bestJ, shortfall: .none)
+    }
+
+    /// Index after the last element not greater than `x`.
+    private static func bisectRight(_ a: [Double], _ x: Double) -> Int {
+        var lo = 0
+        var hi = a.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if x < a[mid] { hi = mid } else { lo = mid + 1 }
+        }
+        return lo
+    }
 }

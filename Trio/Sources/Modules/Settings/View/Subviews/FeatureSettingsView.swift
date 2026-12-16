@@ -622,7 +622,12 @@ private struct BoostTimeRow: View {
                 selection: Binding(
                     get: {
                         let minutes = Int((hours.doubleValue * 60).rounded())
-                        return Calendar.current.date(bySettingHour: minutes / 60 % 24, minute: minutes % 60, second: 0, of: Date())
+                        return Calendar.current.date(
+                            bySettingHour: minutes / 60 % 24,
+                            minute: minutes % 60,
+                            second: 0,
+                            of: Date()
+                        )
                             ?? Date()
                     },
                     set: {
@@ -755,7 +760,7 @@ private enum BoostSettingInfo {
     static let trancheFraction =
         "Share of the sized confirm dose delivered at the confirming cycle. The remainder is held. Set to 1.0 to make the tranche inert without switching it off."
     static let trancheThreshold =
-        "The remainder is released when the rule's probability exceeds this. Higher withholds more. Default: 0.48. Trio does not derive it from your history; Reset auto-config values puts a value below 0.48 back to 0.48."
+        "The remainder is released when the rule's probability exceeds this. Higher withholds more. Auto-config sets it from your own confirm episodes over the last 45 days once there are at least 15 that clearly went big or stayed small, with at least 5 of each. It raises it whenever your episodes support that and does not currently lower it. A value you set here yourself is kept; set it back to 0.48 to hand it back to auto-config."
     static let normalTarget =
         "A temp target, or an override's target, above this switches Boost off. Default: 99 mg/dL"
     static let nightStart = "Start of the Night Mode window. Default: 22:00"

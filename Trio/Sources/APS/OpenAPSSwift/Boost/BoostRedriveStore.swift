@@ -104,6 +104,13 @@ enum BoostRedriveStore {
         update(writtenKey) { $0[knob.rawValue] = value }
     }
 
+    /// The tranche release threshold auto-config last wrote. It is written as an absolute value, so this is
+    /// how a later run tells its own value from one set by hand.
+    static var trancheThresholdWritten: Double? {
+        get { map(writtenKey)["trancheThreshold"] }
+        set { update(writtenKey) { $0["trancheThreshold"] = newValue } }
+    }
+
     /// A boolean knob's last write, read as AAPS reads it: a value of 0 or more (the user-set mark
     /// is negative) as true at 0.5 and above.
     static func lastWrittenBool(_ knob: BoostAutoConfigKnob) -> Bool? {

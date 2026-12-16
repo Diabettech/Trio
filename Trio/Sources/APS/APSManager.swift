@@ -1294,6 +1294,7 @@ final class BaseAPSManager: APSManager, Injectable {
         guard let history, let s = history.suggestion else {
             return .tooLittleHistory(days: history?.days ?? 0, readings: history?.readings ?? 0)
         }
+        let trancheDerivation = await boostTrancheDerivation() // before the preferences are copied
         let p = settingsManager.preferences
         let stock = Preferences()
         let plan = BoostV5AutoConfigApply.planRerun(
@@ -1310,6 +1311,15 @@ final class BaseAPSManager: APSManager, Injectable {
             Self.setBoostKnob(k, v, &next)
         }
         for (k, v) in plan.switches { Self.setBoostSwitch(k, v, &next) }
+        // The threshold, where it is at its default, as AAPS's re-run re-opens it only there; one auto-config
+        // raised earlier is left to the weekly run. The preview records nothing.
+        if abs(Double(truncating: p.boostV5TrancheThreshold as NSNumber) - BoostV5AutoConfigApply.trancheThresholdDefault)
+            <= BoostV5AutoConfigApply.defaultEps
+        {
+            _ = Self.applyBoostTrancheThreshold(
+                trancheDerivation, to: &next, tbr70: history.tbr70, sev54: history.sev54, record: apply
+            )
+        }
         let rows = Self.boostAutoConfigRows(p, next, held: plan.heldByGuard)
         guard apply else { return .ready(rows, applied: false) }
 
@@ -1390,6 +1400,7 @@ final class BaseAPSManager: APSManager, Injectable {
                 return ["Not enough history yet (\(daysWithData) days, \(n) readings), so nothing was changed."]
             }
 
+            let trancheDerivation = await boostTrancheDerivation() // before the preferences are copied
             // When the override lifts a guard that would otherwise hold, this run's votes go to a
             // separate ledger: a scheduled run must not complete a two-run confirmation with them.
             let separateVotes = BoostRedriveStore.voteLedger(
@@ -1471,6 +1482,8 @@ final class BaseAPSManager: APSManager, Injectable {
                 debug(.loop, "BoostV5 re-derivation: \(knob.rawValue) → \(r.reason)")
                 switchLines.append("\(knob.rawValue): \(r.reason)")
             }
+            // The confirm-tranche threshold, evaluated on every run, as in AAPS.
+            switchLines.append(Self.applyBoostTrancheThreshold(trancheDerivation, to: &prefs, tbr70: tbr70, sev54: sev54))
             settingsManager.preferences = prefs
             for r in resolutions {
                 debug(.loop, "BoostV5 re-derivation: \(r.knob.rawValue) → \(r.reason)")
@@ -1528,6 +1541,74 @@ final class BaseAPSManager: APSManager, Injectable {
             interruptionLevel: .active,
             sound: nil
         ))
+    }
+
+    /// The confirm-tranche threshold derivation from the person's own confirm episodes (AAPS 6.4.4
+    /// gatherTrancheDerivation): 45 days of the cycles V6 ran on in Active mode, read from the stored
+    /// determinations' reason (`boostV5[active]: state=...`), and the sensor glucose around each first
+    /// CONFIRMED cycle. The determinations are read a day at a time, as AAPS reads them: a one-minute loop
+    /// stores 1,440 a day and each reason is about a kilobyte. Nil when the read fails. Callers fetch this
+    /// before they copy the preferences, so nothing the person changes during the read is written over.
+    private func boostTrancheDerivation() async -> TrancheThresholdDeriver.Derivation? {
+        let now = Date()
+        let since = now.addingTimeInterval(-Double(TrancheThresholdDeriver.lookbackDays) * 86400)
+        let context = CoreDataStack.shared.newTaskContext()
+        context.name = "boostTrancheDerivation"
+        do {
+            return try await context.perform {
+                let tag = "boostV5[\(BoostMode.active.rawValue)]: state="
+                var cycles: [(ms: Double, state: String?)] = []
+                var from = since
+                while from < now {
+                    let to = min(from.addingTimeInterval(86400), now)
+                    let request = NSFetchRequest<NSDictionary>(entityName: "OrefDetermination")
+                    request.resultType = .dictionaryResultType
+                    request.propertiesToFetch = ["deliverAt", "reason"]
+                    request.predicate = NSPredicate(format: "deliverAt >= %@ AND deliverAt < %@", from as NSDate, to as NSDate)
+                    for row in try context.fetch(request) {
+                        guard let at = row["deliverAt"] as? Date, let reason = row["reason"] as? String,
+                              let found = reason.range(of: tag) else { continue }
+                        cycles.append((
+                            at.timeIntervalSince1970 * 1000,
+                            String(reason[found.upperBound...].prefix { $0.isLetter || $0 == "_" })
+                        ))
+                    }
+                    from = to
+                }
+                let glucose = try self.fetchGlucose(
+                    on: context,
+                    predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                        NSPredicate(format: "date >= %@", since as NSDate), NSPredicate.cgmGlucose
+                    ]),
+                    batchSize: 1000
+                ).compactMap { row in row.date.map { (ms: $0.timeIntervalSince1970 * 1000, mgdl: Double(row.glucose)) } }
+                return TrancheThresholdDeriver.derive(
+                    confirmTimesMs: TrancheThresholdDeriver.confirmOnsets(cycles), glucose: glucose
+                )
+            }
+        } catch {
+            debug(.loop, "BoostV5 auto-config: tranche derivation failed (nothing changed): \(error)")
+            return nil
+        }
+    }
+
+    /// Resolves the tranche threshold into `prefs` from a derivation already fetched (AAPS
+    /// resolveTrancheThreshold), with no suspension between the caller's copy of the preferences and its write.
+    private static func applyBoostTrancheThreshold(
+        _ derivation: TrancheThresholdDeriver.Derivation?, to prefs: inout Preferences, tbr70: Double, sev54: Double,
+        record: Bool = true
+    ) -> String {
+        let r = BoostV5AutoConfigApply.resolveTrancheThreshold(
+            derivation: derivation, tbrBelow70Pct: tbr70, timeBelow54Pct: sev54,
+            stored: Double(truncating: prefs.boostV5TrancheThreshold as NSNumber),
+            lastWritten: BoostRedriveStore.trancheThresholdWritten
+        )
+        if r.outcome == .written {
+            prefs.boostV5TrancheThreshold = Decimal(r.value)
+            if record { BoostRedriveStore.trancheThresholdWritten = r.value }
+        }
+        debug(.loop, "BoostV5 auto-config: tranche threshold → \(r.reason)")
+        return "trancheThreshold: \(r.reason)"
     }
 
     /// What auto-config reads from the last `days` days, as AAPS `gatherProfile` reads it. Nil with no glucose.
@@ -1686,6 +1767,8 @@ final class BaseAPSManager: APSManager, Injectable {
                 debug(.loop, "BoostV5 auto-config: insufficient history (days=\(daysWithData), bg=\(n)) — will retry")
                 return
             }
+            // Read once, when the 14-day derivation has succeeded, and before the preferences are copied.
+            let trancheDerivation = await boostTrancheDerivation()
 
             // Per-knob suggestion-only seeding (AAPS b2c0705e5e + fe9d8a1a13, via
             // BoostV5AutoConfigApply): each open knob is applied unless the user tuned it (caps:
@@ -1780,6 +1863,7 @@ final class BaseAPSManager: APSManager, Injectable {
                 }
                 markResolved(.primerTbrFallback)
             }
+            _ = Self.applyBoostTrancheThreshold(trancheDerivation, to: &prefs, tbr70: tbr70, sev54: sev54)
             settingsManager.preferences = prefs // persists + notifies via SettingsManager.didSet
 
             // Log every classification verbatim so field diagnosis never needs inference

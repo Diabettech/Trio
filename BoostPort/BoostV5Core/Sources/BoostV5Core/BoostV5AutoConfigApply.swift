@@ -851,9 +851,67 @@ public enum BoostV5AutoConfigApply {
         }
     }
 
+    /// The threshold's setting range and default (AAPS ApsBoostV5TrancheThreshold).
+    public static let trancheThresholdRange = 0.20 ... 0.80
+    public static let trancheThresholdDefault = 0.48
+    /// Labelled episodes a lowering would need, were lowering allowed.
+    public static let trancheMinLabelledToLower = 30
+    /// Auto-config does not lower the threshold: with the tranche running, episodes it withheld insulin from
+    /// peak higher, more are labelled large, and the derived threshold falls (AAPS TRANCHE_ALLOW_LOWERING).
+    public static let trancheAllowLowering = false
+
+    public enum TrancheOutcome: Equatable, Sendable {
+        case keptUserTuned
+        case insufficientEvidence
+        case insideDeadband
+        case looseningHeld
+        case written
+    }
+
+    /// Resolves the confirm-tranche release threshold from a derivation (AAPS `resolveTrancheThreshold`). A
+    /// stored value off the default that is not the value auto-config last wrote was set by hand and is kept.
+    /// No derived threshold writes nothing. A derived value above the operative one withholds more and is
+    /// written whatever the time below range; one below it releases more and is held unless lowering is
+    /// allowed, the window is well controlled and there are at least `trancheMinLabelledToLower` episodes.
+    /// Returns the outcome, the operative value after it, and a reason for the log.
+    public static func resolveTrancheThreshold(
+        derivation: TrancheThresholdDeriver.Derivation?,
+        tbrBelow70Pct: Double,
+        timeBelow54Pct: Double,
+        stored: Double,
+        lastWritten: Double?,
+        allowLowering: Bool = trancheAllowLowering
+    ) -> (outcome: TrancheOutcome, value: Double, reason: String) {
+        let derived = derivation?.threshold
+        let offDefault = abs(stored - trancheThresholdDefault) > defaultEps
+        if offDefault, lastWritten.map({ abs(stored - $0) > defaultEps }) ?? true {
+            return (.keptUserTuned, stored, "kept:user-set \(stored) (derived \(derived.map { String($0) } ?? "-"))")
+        }
+        guard let derived else {
+            return (
+                .insufficientEvidence, stored,
+                "held:evidence \(derivation?.nSmall ?? 0) small \(derivation?.nLarge ?? 0) large; operative \(stored)"
+            )
+        }
+        let target = (min(max(derived, trancheThresholdRange.lowerBound), trancheThresholdRange.upperBound) * 100).rounded() / 100
+        if abs(target - stored) <= defaultEps { return (.insideDeadband, stored, "unchanged \(stored)") }
+        if target < stored {
+            let wellControlled = tbrBelow70Pct < BoostV5AutoConfig.wellControlledMaxTbr70
+                && timeBelow54Pct < BoostV5AutoConfig.wellControlledMaxSev54
+            var why: [String] = []
+            if !allowLowering { why.append("lowering-off") }
+            if !wellControlled { why.append("not-well-controlled") }
+            if (derivation?.nLabelled ?? 0) < trancheMinLabelledToLower { why.append("n<\(trancheMinLabelledToLower)") }
+            if !why.isEmpty {
+                return (.looseningHeld, stored, "held:\(why.joined(separator: "+")) lowering \(stored) to \(target)")
+            }
+        }
+        return (.written, target, "set \(stored) to \(target)")
+    }
+
     /// Reset for the confirm-tranche release threshold (AAPS 6.4.4 counts it raised when lower, since a lower
     /// threshold releases the held part more often): one below its default goes back. It is not a
-    /// `BoostAutoConfigKnob` because Trio does not derive it from history, so onboarding and Re-run leave it.
+    /// `BoostAutoConfigKnob`: it is written as an absolute value under its own rules (`resolveTrancheThreshold`).
     public static func resetTrancheThreshold(current: Double, defaultValue: Double) -> Double {
         current < defaultValue - defaultEps ? defaultValue : current
     }
