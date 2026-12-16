@@ -398,9 +398,10 @@ final class BoostV5AutoConfigTests: XCTestCase {
         XCTAssertEqual(f.store[.confirmedCapU], 1.5)
     }
 
-    // AAPS 9bb6404df2: onboarding sizes Trio's primer from the kept committed cap at the policy
-    // fraction. primerCapU / committedCapU stops being that fraction once the primer is held to 2.5 U.
-    func testOnboardingSizesThePrimerFromAKeptCapAtThePolicyFraction() {
+    // Onboarding writes the derivation's own primer, as AAPS 6.4.4 does (BoostV5AutoConfigApply.kt
+    // resolve(ApsBoostV5PrimerCapU, suggestion.primerCapU)), whatever committed cap is kept. Until 16 December
+    // 2026 Trio sized it from the kept cap at the policy fraction.
+    func testOnboardingWritesTheDerivedPrimerWhateverCommittedCapIsKept() {
         let s = BoostV5AutoConfig.compute(prior(tdd: 200, smb: [0.3], tbr70: 1.0, sev54: 0.2))!
         XCTAssertEqual(s.committedCapU, 5.0)
         XCTAssertEqual(s.primerCapU, 2.5) // held: 5.0 x 0.75 would be 3.75
@@ -408,7 +409,19 @@ final class BoostV5AutoConfigTests: XCTestCase {
         f.userSetFlags = [.committedCapU] // the person's cap is kept
         _ = f.apply(s, tbr: 1.0)
         XCTAssertEqual(f.store[.committedCapU], 2.5)
-        XCTAssertEqual(f.store[.primerCapU]!, (2.5 * s.primerFrac * 100).rounded() / 100, accuracy: 1E-9)
+        XCTAssertEqual(f.store[.primerCapU] ?? .nan, 2.5, accuracy: 1E-9)
+    }
+
+    func testDailyTotalsTakeTheLastRecordOfEachDayAndLeaveOutEmptyDays() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        func at(_ day: Int, _ hour: Int) -> Date { Date(timeIntervalSince1970: Double(day * 86400 + hour * 3600)) }
+        let totals = BoostV5AutoConfig.dailyTotals(
+            [(at(2, 23), 40), (at(1, 6), 11), (at(1, 22), 38), (at(2, 4), 12), (at(3, 20), 0)], calendar: calendar
+        )
+        XCTAssertEqual(totals, [38, 40]) // day 1's last record, day 2's last, day 3 has no total
+        XCTAssertEqual(BoostV5AutoConfig.percentile(totals, 50), 39)
+        XCTAssertTrue(BoostV5AutoConfig.dailyTotals([], calendar: calendar).isEmpty)
     }
 
     func testOnceAppliedKnobIsResolvedAndNeverReapplied() {

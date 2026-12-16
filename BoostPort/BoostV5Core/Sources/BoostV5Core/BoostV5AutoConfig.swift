@@ -234,6 +234,16 @@ public enum BoostV5AutoConfig {
         round1(min(max(confirmedCapU + 2.0 * committedCapU, 1.0), cumulativeCapMaxU))
     }
 
+    /// One insulin total per calendar day from records that each hold the total of the 24 hours before them:
+    /// the last record of a day stands for that day, as Trio's statistics take it, and a day with no total
+    /// above zero is left out (AAPS counts the days with a TDD and takes the median of those).
+    public static func dailyTotals(_ records: [(date: Date, total: Double)], calendar: Calendar) -> [Double] {
+        Dictionary(grouping: records) { calendar.startOfDay(for: $0.date) }
+            .sorted { $0.key < $1.key }
+            .compactMap { $0.value.max { $0.date < $1.date }?.total }
+            .filter { $0 > 0 }
+    }
+
     /// Linear-interpolated percentile (0..100) of positive values; 0.0 if empty.
     public static func percentile(_ values: [Double], _ p: Double) -> Double {
         let v = values.filter { $0.isFinite && $0 > 0 }.sorted()

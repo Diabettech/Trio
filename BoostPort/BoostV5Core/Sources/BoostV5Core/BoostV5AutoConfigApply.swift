@@ -249,15 +249,9 @@ public enum BoostV5AutoConfigApply {
             committedCapU: operative[.committedCapU]!
         ))
         resolve(.boostBolus, suggestion.bolusCapU)
-        // Primer ceiling, resolved after the caps so it can be sized from the FINAL operative
-        // committed cap rather than the derivation's own, for the same reason the cumulative cap is.
-        // The primer is an advance on the commit shot, so a kept user cap must bound it too.
-        if suggestion.committedCapU > 0 {
-            let sized = (operative[.committedCapU]! * suggestion.primerFrac * 100).rounded() / 100
-            resolve(.primerCapU, min(max(sized, 0), min(operative[.committedCapU]!, BoostV5AutoConfig.primerCapMaxU)))
-        } else {
-            resolve(.primerCapU, suggestion.primerCapU)
-        }
+        // The derivation's own primer, as AAPS writes it. Until 16 December 2026 Trio sized it from the
+        // operative committed cap, so a kept hand-set cap gave a larger primer than AAPS and a held one a smaller.
+        resolve(.primerCapU, suggestion.primerCapU)
         return resolutions
     }
 

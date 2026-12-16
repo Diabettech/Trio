@@ -202,6 +202,7 @@ final class BaseAPSManager: APSManager, Injectable {
     @Injected() private var broadcaster: Broadcaster!
     @Injected() private var trioAlertManager: TrioAlertManager!
     @Injected() private var boostActivityMonitor: BoostActivityMonitor!
+    private var lastBoostOnboardingAttempt = Date.distantPast
     @Persisted(key: "lastLoopStartDate") private var lastLoopStartDate: Date = .distantPast
     private var lastDosingMode: DosingMode?
     @Persisted(key: "lastLoopDate") var lastLoopDate: Date = .distantPast {
@@ -577,13 +578,19 @@ final class BaseAPSManager: APSManager, Injectable {
         // re-derivation wrote would otherwise read to onboarding as set by the person, and freeze.
         let onboardingDone = BoostAutoConfigKnob.allCases
             .allSatisfy { settingsManager.preferences.boostV5AutoConfigResolved.contains($0.rawValue) }
-        if settingsManager.preferences.boostMode == .active, onboardingDone, BoostRedriveStore.isDue(now: Date()) {
-            Task.detached(priority: .utility) { [weak self] in
-                guard BoostRedriveStore.tryBeginRun() else { return }
-                defer { BoostRedriveStore.endRun() }
-                // Checked again under the run lock: a run by hand may have finished meanwhile.
-                guard BoostRedriveStore.isDue(now: Date()) else { return }
-                await self?.redriveBoostAutoConfig()
+        if settingsManager.preferences.boostMode == .active, BoostRedriveStore.isDue(now: Date()) {
+            if onboardingDone {
+                Task.detached(priority: .utility) { [weak self] in
+                    guard BoostRedriveStore.tryBeginRun() else { return }
+                    defer { BoostRedriveStore.endRun() }
+                    // Checked again under the run lock: a run by hand may have finished meanwhile.
+                    guard BoostRedriveStore.isDue(now: Date()) else { return }
+                    await self?.redriveBoostAutoConfig()
+                }
+            } else {
+                // AAPS stamps the weekly clock while first set-up is unfinished (noteRedriveSkip), so the
+                // first weekly run comes up to 7 days after set-up completes and not on the same cycle.
+                BoostRedriveStore.markRun(now: Date())
             }
         }
 
@@ -1194,7 +1201,8 @@ final class BaseAPSManager: APSManager, Injectable {
     ) -> [BoostAutoConfigRow] {
         func num(_ k: BoostAutoConfigKnob, _ p: Preferences) -> String { String(format: "%.2f", boostKnobValue(k, p)) }
         func sw(_ k: BoostAutoConfigKnob, _ p: Preferences) -> String { boostSwitch(k, p) ? "On" : "Off" }
-        func tranche(_ p: Preferences) -> String { String(format: "%.2f", Double(truncating: p.boostV5TrancheThreshold as NSNumber)) }
+        func tranche(_ p: Preferences)
+            -> String { String(format: "%.2f", Double(truncating: p.boostV5TrancheThreshold as NSNumber)) }
         return BoostAutoConfigKnob.doubleKnobs.map {
             BoostAutoConfigRow(title: boostKnobTitle($0), now: num($0, now), new: num($0, after), held: held.contains($0))
         } + [BoostAutoConfigRow(title: "Tranche release threshold", now: tranche(now), new: tranche(after), held: false)]
@@ -1356,55 +1364,17 @@ final class BaseAPSManager: APSManager, Injectable {
     /// same fortnight differ by 0.69 U [0.30, 1.17] on the confirmed cap, which is noise-dominated
     /// for tracking a drift.
     @discardableResult private func redriveBoostAutoConfig(overrideHypoProtections: Bool = false) async -> [String] {
-        BoostRedriveStore.markRun(now: Date())
         do {
-            let since = Date().addingTimeInterval(-Double(BoostRedriveStore.windowDays) * 86400)
-            let glucoseContext = CoreDataStack.shared.newTaskContext()
-            glucoseContext.name = "boostRedriveGlucose"
-            let summary: (values: [Int], firstDate: Date)? = try await glucoseContext.perform {
-                let glucose = try self.fetchGlucose(
-                    on: glucoseContext,
-                    predicate: NSPredicate(format: "date >= %@", since as NSDate),
-                    // No count limit: a one-minute CGM stores 1,440 readings a day, and a cap kept
-                    // only the newest few days, so the history never reached the 7-day minimum.
-                    batchSize: 1000
-                )
-                let values = glucose.compactMap { Int($0.glucose) }.filter { (20 ... 600).contains($0) }
-                guard !values.isEmpty else { return nil }
-                return (values, glucose.compactMap(\.date).min() ?? since)
-            }
-            guard let summary else {
+            let history = try await boostPriorHistory(days: BoostRedriveStore.windowDays)
+            // Stamped once the history has been read, as AAPS does, so a failed read is tried again next cycle.
+            BoostRedriveStore.markRun(now: Date())
+            BoostRedriveStore.clearMovementLedgersForFullHistoryOnce()
+            guard let h = history else {
                 debug(.loop, "BoostV5 re-derivation: no glucose in the window — skipped")
                 return ["No glucose in the last \(BoostRedriveStore.windowDays) days, so nothing was changed."]
             }
-            let values = summary.values
-            let n = values.count
-            let tbr70 = 100.0 * Double(values.filter { $0 < 70 }.count) / Double(n)
-            let sev54 = 100.0 * Double(values.filter { $0 < 54 }.count) / Double(n)
-            let meanBg = Double(values.reduce(0, +)) / Double(n)
-            let daysWithData = max(1, Int(Date().timeIntervalSince(summary.firstDate) / 86400))
-
-            let history = (try? await pumpHistoryStorage.getPumpHistory()) ?? []
-            let recent = history.filter { $0.timestamp >= since && ($0.type == .bolus || $0.type == .smb) }
-            func amt(_ e: PumpHistoryEvent) -> Double? {
-                e.amount.map { Double(truncating: $0 as NSNumber) }.flatMap { $0 > 0 ? $0 : nil }
-            }
-            let smb = recent.filter { $0.isSMB == true || $0.type == .smb }.compactMap(amt)
-            let manual = recent.filter { !($0.isSMB == true || $0.type == .smb) }.compactMap(amt)
-
-            var tddMedian = (smb + manual).reduce(0, +) / Double(daysWithData)
-            if let pm = pumpManager {
-                let windowHistory = history.filter { $0.timestamp >= since }
-                let basalProfile = (try? await storage.retrieveAsync(
-                    OpenAPS.Settings.basalProfile, as: [BasalProfileEntry].self
-                )) ?? []
-                if let tdd = try? await tddStorage.calculateTDD(
-                    pumpManager: pm, pumpHistory: windowHistory, basalProfile: basalProfile
-                ) {
-                    let daily = Double(truncating: tdd.total as NSNumber) / Double(daysWithData)
-                    if (5.0 ... 200.0).contains(daily) { tddMedian = daily }
-                }
-            }
+            let (n, tbr70, sev54, meanBg) = (h.readings, h.tbr70, h.sev54, h.meanBg)
+            let (smb, manual, tddMedian, daysWithData) = (h.smb, h.manual, h.tddMedianU, h.daysWithData)
 
             let maxBolus = Double(truncating: settingsManager.pumpSettings.maxBolus as NSNumber)
             guard let s = BoostV5AutoConfig.compute(BoostV5AutoConfig.PriorDosing(
@@ -1557,62 +1527,80 @@ final class BaseAPSManager: APSManager, Injectable {
         ))
     }
 
+    /// What auto-config reads from the last `days` days, as AAPS `gatherProfile` reads it. Nil with no glucose.
+    private struct BoostPriorHistory {
+        let readings: Int
+        let tbr70: Double
+        let sev54: Double
+        let meanBg: Double
+        let smb: [Double]
+        let manual: [Double]
+        let tddMedianU: Double
+        let daysWithData: Int
+    }
+
+    /// Sensor glucose and boluses from `days` x 24 h ago, and the median of the daily insulin totals over the
+    /// `days` whole days before today; the days counted are those with a total. Until 16 December 2026 this read
+    /// the last 24 hours of pump history only and counted no bolus as an SMB, so the caps came from one day
+    /// with every SMB taken as a manual bolus.
+    private func boostPriorHistory(days: Int) async throws -> BoostPriorHistory? {
+        let now = Date()
+        let since = now.addingTimeInterval(-Double(days) * 86400)
+        let context = CoreDataStack.shared.newTaskContext()
+        context.name = "boostAutoConfigHistory"
+        return try await context.perform {
+            // No count limit: a one-minute CGM stores 1,440 readings a day, and a cap kept only the newest
+            // few days, so the history never reached the 7-day minimum.
+            let glucose = try self.fetchGlucose(
+                on: context,
+                predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    NSPredicate(format: "date >= %@", since as NSDate), NSPredicate.cgmGlucose
+                ]),
+                batchSize: 1000
+            ).map { Int($0.glucose) }
+            guard !glucose.isEmpty else { return nil }
+            let n = Double(glucose.count)
+
+            let bolusRequest = BolusStored.fetchRequest()
+            bolusRequest.predicate = NSPredicate(format: "pumpEvent.timestamp >= %@ AND amount > 0", since as NSDate)
+            let boluses = try context.fetch(bolusRequest).map { (smb: $0.isSMB, units: $0.amount?.doubleValue ?? 0) }
+
+            let calendar = Calendar.current
+            let today = calendar.startOfDay(for: now)
+            let tddRequest = TDDStored.fetchRequest()
+            tddRequest.propertiesToFetch = ["date", "total"] // one row per loop cycle, up to 28 days of them
+            tddRequest.predicate = NSPredicate(
+                format: "date >= %@ AND date < %@",
+                (calendar.date(byAdding: .day, value: -days, to: today) ?? since) as NSDate, today as NSDate
+            )
+            let dailyTdds = BoostV5AutoConfig.dailyTotals(
+                try context.fetch(tddRequest).compactMap { row in
+                    row.date.flatMap { date in row.total.map { (date, $0.doubleValue) } }
+                },
+                calendar: calendar
+            )
+            return BoostPriorHistory(
+                readings: glucose.count,
+                tbr70: 100.0 * Double(glucose.filter { $0 >= 1 && $0 < 70 }.count) / n,
+                sev54: 100.0 * Double(glucose.filter { $0 >= 1 && $0 < 54 }.count) / n,
+                meanBg: Double(glucose.reduce(0, +)) / n,
+                smb: boluses.filter(\.smb).map(\.units),
+                manual: boluses.filter { !$0.smb }.map(\.units),
+                tddMedianU: BoostV5AutoConfig.percentile(dailyTdds, 50),
+                daysWithData: dailyTdds.count
+            )
+        }
+    }
+
     /// The last 14 days as first set-up reads them: the derivation (nil with too little history) and the time
     /// below 70 and 54 mg/dL its guard reads. Nil when there is no glucose at all. Shared by first set-up and
     /// Re-run auto-config, so the two read the same history.
     private func boostOnboardingHistory() async throws
         -> (suggestion: BoostV5AutoConfig.Suggestion?, tbr70: Double, sev54: Double, days: Int, readings: Int)?
     {
-        let since = Date().addingTimeInterval(-14 * 86400)
-
-        // Glycaemia (last 14 days). dev's `fetchGlucose` is synchronous and context-bound, so
-        // both the fetch and every read of the returned managed objects happen inside the
-        // context's `perform` block; only plain values cross back out.
-        let glucoseContext = CoreDataStack.shared.newTaskContext()
-        glucoseContext.name = "boostAutoConfigGlucose"
-        let summary: (values: [Int], firstDate: Date)? = try await glucoseContext.perform {
-            let glucose = try self.fetchGlucose(
-                on: glucoseContext,
-                predicate: NSPredicate(format: "date >= %@", since as NSDate),
-                // No count limit: a one-minute CGM stores 1,440 readings a day, and a cap kept
-                // only the newest few days, so the history never reached the 7-day minimum.
-                batchSize: 1000
-            )
-            let values = glucose.compactMap { Int($0.glucose) }.filter { (20 ... 600).contains($0) }
-            guard !values.isEmpty else { return nil }
-            return (values, glucose.compactMap(\.date).min() ?? since)
-        }
-        guard let summary else { return nil }
-        let values = summary.values
-        let n = values.count
-        let tbr70 = 100.0 * Double(values.filter { $0 < 70 }.count) / Double(n)
-        let sev54 = 100.0 * Double(values.filter { $0 < 54 }.count) / Double(n)
-        let meanBg = Double(values.reduce(0, +)) / Double(n)
-        let daysWithData = max(1, Int(Date().timeIntervalSince(summary.firstDate) / 86400))
-
-        // Boluses (last 14 days), split into SMB vs manual.
-        let history = (try? await pumpHistoryStorage.getPumpHistory()) ?? []
-        let recent = history.filter { ($0.timestamp) >= since && ($0.type == .bolus || $0.type == .smb) }
-        func amt(_ e: PumpHistoryEvent) -> Double? { e.amount.map { Double(truncating: $0 as NSNumber) }
-            .flatMap { $0 > 0 ? $0 : nil } }
-        let smb = recent.filter { $0.isSMB == true || $0.type == .smb }.compactMap(amt)
-        let manual = recent.filter { !($0.isSMB == true || $0.type == .smb) }.compactMap(amt)
-
-        // True daily TDD (basal + bolus) via TDDStorage over the 14-day history, with a sanity
-        // guard; falls back to the conservative bolus-only estimate if unavailable/implausible.
-        var tddMedian = (smb + manual).reduce(0, +) / Double(daysWithData) // fallback: bolus-only
-        if let pm = pumpManager {
-            let history14d = history.filter { $0.timestamp >= since }
-            let basalProfile = (try? await storage.retrieveAsync(
-                OpenAPS.Settings.basalProfile, as: [BasalProfileEntry].self
-            )) ?? []
-            if let tdd = try? await tddStorage.calculateTDD(
-                pumpManager: pm, pumpHistory: history14d, basalProfile: basalProfile
-            ) {
-                let daily = Double(truncating: tdd.total as NSNumber) / Double(daysWithData)
-                if (5.0 ... 200.0).contains(daily) { tddMedian = daily }
-            }
-        }
+        guard let h = try await boostPriorHistory(days: 14) else { return nil }
+        let (n, tbr70, sev54, meanBg) = (h.readings, h.tbr70, h.sev54, h.meanBg)
+        let (smb, manual, tddMedian, daysWithData) = (h.smb, h.manual, h.tddMedianU, h.daysWithData)
 
         let maxBolus = Double(truncating: settingsManager.pumpSettings.maxBolus as NSNumber)
 
@@ -1682,6 +1670,11 @@ final class BaseAPSManager: APSManager, Injectable {
         // Steady state: everything resolved → nothing to do (cheap check, no data pulls).
         let resolvedNow = settingsManager.preferences.boostV5AutoConfigResolved
         guard !BoostAutoConfigKnob.allCases.allSatisfy({ resolvedNow.contains($0.rawValue) }) else { return }
+        // Unfinished set-up is tried once an hour, as in AAPS, where it had read 14 days of history on every
+        // loop cycle. Held in memory, so a restart tries at once.
+        let attempt = Date()
+        if attempt >= lastBoostOnboardingAttempt, attempt.timeIntervalSince(lastBoostOnboardingAttempt) < 3600 { return }
+        lastBoostOnboardingAttempt = attempt
         do {
             guard let history = try await boostOnboardingHistory() else { return }
             let (tbr70, sev54, daysWithData, n) = (history.tbr70, history.sev54, history.days, history.readings)
