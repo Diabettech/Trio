@@ -740,8 +740,8 @@ final class OpenAPS {
             // the active dose. Run a second, Boost-flavoured determination (boostMode forced
             // active) purely as the engine input so shadow predicts active faithfully. The real
             // `det` returned to the pump stays the STOCK determination — shadow never changes
-            // dosing. `generate` only READS the Boost stores, so the extra call has no side
-            // effects; on any failure we fall back to the stock det. Active already has a
+            // dosing. `generate` reads the Boost stores and, as the Active pass does, leaves the meal
+            // score and glucose cadence for the sleep detector; on any failure we fall back to the stock det. Active already has a
             // Boost-flavoured det; off never reaches this block.
             var engineDet = det
             if boostMode == .shadow {

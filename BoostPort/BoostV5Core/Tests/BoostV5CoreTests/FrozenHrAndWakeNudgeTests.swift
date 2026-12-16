@@ -116,4 +116,26 @@ final class FrozenHrAndWakeNudgeTests: XCTestCase {
         XCTAssertEqual(clamp(23 * 60, 15, allowEarlier: true), 23 * 60)
         XCTAssertEqual(clamp(23 * 60, 15, allowEarlier: false), 15)
     }
+
+    // Kotlin wakeHrSustainCycles and AutosensDataStoreObject.detectCadenceMinutes.
+    func testWakeHrSustainCyclesAmountToTenMinutesAtTheCadence() {
+        let C = SleepStateConstants.self
+        XCTAssertEqual(C.wakeHrSustainCycles(5), 2)
+        XCTAssertEqual(C.wakeHrSustainCycles(nil), 2)
+        XCTAssertEqual(C.wakeHrSustainCycles(1), 10)
+        XCTAssertEqual(C.wakeHrSustainCycles(0.1), 20) // spacing is floored at half a minute
+        XCTAssertEqual(C.wakeHrSustainCycles(30), 1)
+        XCTAssertEqual(C.wakeHrSustainCycles(4), 3) // 2.5 rounds up, as Kotlin's Math.round does
+    }
+
+    func testCadenceIsTheMedianSpacingIgnoringGaps() {
+        let C = SleepStateConstants.self
+        func stamps(_ minutesAgo: [Double]) -> [Double] { minutesAgo.map { 1_000_000_000 - $0 * 60000 } }
+        XCTAssertEqual(C.cadenceMinutes(timestampsMsNewestFirst: stamps([0, 5, 10, 15, 20])), 5)
+        XCTAssertEqual(C.cadenceMinutes(timestampsMsNewestFirst: stamps([0, 1, 2, 3, 93, 94])), 1) // the 90 min gap is left out
+        XCTAssertEqual(C.cadenceMinutes(timestampsMsNewestFirst: stamps([0, 1, 2, 7])), 1) // median of 1, 1, 5, not the mean
+        XCTAssertEqual(C.cadenceMinutes(timestampsMsNewestFirst: stamps([0, 0, 2, 4, 9])), 2) // a duplicate adds no spacing
+        XCTAssertNil(C.cadenceMinutes(timestampsMsNewestFirst: stamps([0, 5, 10])))
+        XCTAssertNil(C.cadenceMinutes(timestampsMsNewestFirst: stamps([0, 5, 100, 200]))) // one usable spacing
+    }
 }

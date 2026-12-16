@@ -80,9 +80,27 @@ public enum SleepStateConstants {
     /// Cumulative stepsToday growth over `wakeStepLookbackMin` required as step evidence for a
     /// genuine wake — must clear nocturnal fidgeting over the full lookback. (Kotlin: `WAKE_STEP_THRESHOLD = 100`)
     public static let wakeStepThreshold = 100
-    /// Consecutive cycles with avgHr above the wake floor before wake candidacy may start; a single
-    /// elevated sample never counts (REM lifts HR without wakefulness). (Kotlin: `WAKE_HR_SUSTAIN_CYCLES = 2`)
-    public static let wakeHrSustainCycles = 2
+    /// Minutes of elevated HR that wake candidacy needs. (Kotlin: `WAKE_HR_SUSTAIN_MINUTES = 10.0`)
+    public static let wakeHrSustainMinutes = 10.0
+
+    /// Consecutive cycles with avgHr above the wake floor before wake candidacy may start; a single elevated
+    /// sample never counts (REM lifts HR without wakefulness). They amount to `wakeHrSustainMinutes` at the given cycle spacing: 2 at five
+    /// minutes, 10 on a one-minute sensor. (Kotlin `wakeHrSustainCycles`; until 16 December 2026 Trio used 2
+    /// whatever the cadence.)
+    public static func wakeHrSustainCycles(_ cycleSpacingMinutes: Double?) -> Int {
+        max(1, Int((wakeHrSustainMinutes / max(cycleSpacingMinutes ?? 5.0, 0.5)).rounded()))
+    }
+
+    /// Median spacing in minutes of readings given newest first, ignoring spacings of 0.1 minutes or less
+    /// and above an hour; nil with fewer than 4 readings or 3 usable spacings. (Kotlin
+    /// `AutosensDataStoreObject.detectCadenceMinutes`)
+    public static func cadenceMinutes(timestampsMsNewestFirst t: [Double]) -> Double? {
+        guard t.count >= 4 else { return nil }
+        let gaps = zip(t, t.dropFirst()).map { ($0 - $1) / 60000.0 }.filter { $0 > 0.1 && $0 <= 60.0 }.sorted()
+        guard gaps.count >= 3 else { return nil }
+        let m = gaps.count / 2
+        return gaps.count % 2 == 0 ? (gaps[m - 1] + gaps[m]) / 2.0 : gaps[m]
+    }
 
     // ── Degraded-HR fallback + steps-alone wake (2026-07-08 incident, AAPS dea9d300ff) ──
 
@@ -274,6 +292,8 @@ public struct SleepDetectorInputs {
     /// hold, and 0 steps from a dark feed is not a person lying in. As AAPS bb8c3305ea (wip-6.4.0),
     /// which passes StepFeed.availableForLieIn here; Trio's own difference until then.
     public var stepsAvailable: Bool
+    /// Median spacing of the glucose readings, which is the loop's cadence; nil reads as five minutes.
+    public var cycleSpacingMinutes: Double?
 
     public init(
         hrReadings: [SleepHrReading],
@@ -296,8 +316,10 @@ public struct SleepDetectorInputs {
         sleepInStepsThreshold: Int = 0,
         sleepInWindowMin: Int = 0,
         hrFeedPresent: Bool,
-        stepsAvailable: Bool
+        stepsAvailable: Bool,
+        cycleSpacingMinutes: Double? = nil
     ) {
+        self.cycleSpacingMinutes = cycleSpacingMinutes
         self.hrReadings = hrReadings
         self.hrWindowMinutes = hrWindowMinutes
         self.restingHeartRate = restingHeartRate
@@ -561,7 +583,7 @@ public enum SleepStateDetector {
                 // counts, REM lifts HR).
                 let stepsConfirmWake = inputs.steps15min >= C.wakeStepFloor || stepsInLookback >= C.wakeStepThreshold
                 let hrAboveWakeFloor = avgHr != nil && avgHr! > wakeFloor &&
-                    newState.hrHighStreak >= C.wakeHrSustainCycles
+                    newState.hrHighStreak >= C.wakeHrSustainCycles(inputs.cycleSpacingMinutes)
                 // Rule 1 (gentle): HR-rise + steps, trusted ONLY within sleepScheduleToleranceMin of
                 // scheduled wake and through the lie-in (earlier HR rises are REM/restlessness)
                 // → reason "hr_steps".
@@ -647,7 +669,7 @@ public enum SleepStateDetector {
 
     /// Duration-weighted average HR over the window; nil if no readings or zero total duration.
     /// Matches Kotlin `averageHr`.
-    static func averageHr(_ readings: [SleepHrReading], nowMs: Double, windowMinutes: Int) -> Double? {
+    public static func averageHr(_ readings: [SleepHrReading], nowMs: Double, windowMinutes: Int) -> Double? {
         let cutoff = nowMs - Double(windowMinutes) * SleepStateConstants.msPerMinute
         let inWindow = readings.filter { $0.isValid && $0.timestampMs > cutoff && $0.timestampMs <= nowMs }
         if inWindow.isEmpty { return nil }

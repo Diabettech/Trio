@@ -97,6 +97,23 @@ final class BoostActivityStore: @unchecked Sendable {
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
+    /// What the last real loop cycle gave the sleep detector's next evaluation: V1's meal-model score (AAPS
+    /// lastMlMealLikely, which holds off sleep at 0.30 or above) and the glucose cadence in minutes. In
+    /// memory only, so both are nil after a restart, as in AAPS.
+    private var loopSignalsValue: (mlMealLikely: Double?, cadenceMinutes: Double?) = (nil, nil)
+    var loopSignals: (mlMealLikely: Double?, cadenceMinutes: Double?) {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return loopSignalsValue
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            loopSignalsValue = newValue
+        }
+    }
+
     var snapshot: BoostActivitySnapshot? {
         get {
             lock.lock()

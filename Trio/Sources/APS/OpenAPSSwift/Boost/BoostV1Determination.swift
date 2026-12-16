@@ -416,6 +416,15 @@ enum BoostV1Determination {
         )
 
         let rT = try BoostV1Engine.determineBasal(input)
+        if context.persistState { // a real cycle, not a bolus-calculator preview
+            BoostActivityStore.shared.loopSignals = (
+                rT.mlMealLikely,
+                SleepStateConstants.cadenceMinutes(
+                    timestampsMsNewestFirst: glucose.filter { $0.sgv != nil }
+                        .map { $0.dateString.timeIntervalSince1970 * 1000 }.sorted(by: >)
+                )
+            )
+        }
         ml.persistIfNeeded()
 
         var reason =
