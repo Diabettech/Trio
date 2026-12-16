@@ -1064,7 +1064,10 @@ final class OpenAPS {
 
                     // 2026-07-20 early-primer delivery. Skipped once the rolling cumulative cap is
                     // reached, matching the Kotlin, which excludes the whole block in that case.
-                    if !cumulativeCapReached, result.decision.primerBolusU > 0 {
+                    // Not under the SMB-off levers either. With SMBs disabled AAPS's engine sizes no primer
+                    // (its SMB pre-check gate); Trio's engine is always told SMBs are allowed and the seam
+                    // removes the dose, and until 16 December 2026 the temp-basal route still went out.
+                    if !cumulativeCapReached, !smbUserDisabled, result.decision.primerBolusU > 0 {
                         let primerU = result.decision.primerBolusU
                         if result.decision.primerUseTempBasal {
                             // Retractable temp basal: deliver roughly the primer over a short window
@@ -1073,7 +1076,12 @@ final class OpenAPS {
                             // temp always wins; it never lowers what the base engine planned, and
                             // never shortens its duration. If the meal fades it simply expires.
                             let durationMin: Decimal = 30
-                            let currentBasal = profile.currentBasal ?? 0
+                            // The basal V1 was given, override and activity profile applied (AAPS
+                            // current_basal), so a neutral V1 temp does not read as protective or raised.
+                            // Six places on both sides drops the noise of the Double to Decimal conversion,
+                            // so a V1 temp equal to the basal compares equal, as AAPS's doubles do.
+                            let currentBasal = det.boostV1.map { Decimal($0.currentBasal).rounded(toPlaces: 6) }
+                                ?? profile.currentBasal ?? 0
                             let extraRate = Decimal(primerU) * (60 / durationMin)
                             let primerRate = currentBasal + extraRate
                             // 2026-10-08 (AAPS a33752c9aa, audit item 10): when the base engine
@@ -1082,7 +1090,7 @@ final class OpenAPS {
                             // only the returned rate, so the primer cannot replace it.
                             let baseRate = PrimerTempBasal.effectiveBaseTempRate(
                                 det.rate, runningRate: currentTemp.rate, runningDurationMin: currentTemp.duration
-                            )
+                            )?.rounded(toPlaces: 6) // V1's rate is a converted Double too
                             let running = det.rate == nil && baseRate != nil ? ",running" : ""
                             let base = (baseRate ?? 0) as NSDecimalNumber
                             switch PrimerTempBasal.action(

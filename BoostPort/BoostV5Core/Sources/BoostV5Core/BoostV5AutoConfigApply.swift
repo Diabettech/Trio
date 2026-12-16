@@ -418,9 +418,10 @@ public enum BoostV5AutoConfigApply {
             let stepCap = abs(current) * redriveMaxStepRatio
             let bounded = min(max(rawProposed, current - stepCap), current + stepCap)
             var proposed = (bounded * 100).rounded() / 100
-            // The committed cap stays inside its setting's range, as the Kotlin's coerceIn(key.min, key.max)
-            // keeps every knob. Trio's other knobs rely on the decode clamp (REVIEW.md, pre-existing).
-            if knob == .committedCapU { proposed = min(max(proposed, 0), BoostV5AutoConfig.committedCapMaxU) }
+            // Every knob stays inside its setting's range, as the Kotlin's coerceIn(key.min, key.max) keeps
+            // it. Until 16 December 2026 only the committed cap was held here, so a confirmed cap could be
+            // written above 7.5 U and used until the preferences were next decoded.
+            if let range = redriveRange(knob) { proposed = min(max(proposed, range.lowerBound), range.upperBound) }
             // Aggression is never auto-raised above neutral. A raise stops at 1.0, and from a value
             // already at or above 1.0, which only the user can have set, it does not move. The
             // baseline is not advanced, so the withheld movement stays available.
@@ -594,10 +595,10 @@ public enum BoostV5AutoConfigApply {
     /// The primer delivery route (true = temp basal). Not well controlled while on the bolus moves to
     /// the temp basal at once, a tightening; well controlled while on the temp basal moves back to
     /// the bolus, which adds insulin, only after two consecutive well-controlled windows. A stored
-    /// value that differs from auto-config's last write was set by someone else and is kept.
-    /// Trio-specific: the move back to the bolus also needs a record that auto-config wrote the
-    /// temp basal. AAPS takes an unrecorded value as its own because it has no screen entry for the
-    /// route; Trio's settings had one until 15 November 2026, so an unrecorded temp basal may be the person's choice.
+    /// value that differs from auto-config's last write was set by someone else and is kept. With no
+    /// record of a write the stored value is taken as auto-config's own, as in AAPS: the route has no
+    /// switch on screen (Trio's was removed on 15 November 2026), and until 16 December 2026 Trio kept
+    /// an unrecorded temp basal as the person's.
     public static func resolvePrimerRoute(
         wellControlled: Bool,
         bgReadings: Int,
@@ -621,9 +622,6 @@ public enum BoostV5AutoConfigApply {
             put(true)
             recordWritten(true)
             return SwitchResolution(outcome: .redriven, value: true, reason: "bolus to temp basal: window not well controlled")
-        }
-        if wellControlled, current, lastWritten != true {
-            return SwitchResolution(outcome: .keptUserTuned, value: true, reason: "kept:unrecorded tbrFallback=true")
         }
         if wellControlled, current, previousWellControlled == true {
             put(false)
@@ -845,6 +843,18 @@ public enum BoostV5AutoConfigApply {
             ? current > defaultValue + defaultEps
             : current < defaultValue - defaultEps
         return raised ? defaultValue : current
+    }
+
+    /// The AAPS key range of each setting `redriveKnobs` tracks (BoostSettingsAapsTests holds the same figures
+    /// against the AAPS keys). The computed settings are bounded where they are computed.
+    static func redriveRange(_ knob: BoostAutoConfigKnob) -> ClosedRange<Double>? {
+        switch knob {
+        case .aggression: return 0.7 ... 1.6
+        case .hypoCaution: return 1.0 ... 2.0
+        case .confirmedCapU: return 0 ... 7.5
+        case .committedCapU: return 0 ... BoostV5AutoConfig.committedCapMaxU
+        default: return nil
+        }
     }
 
     /// Reset for the confirm-tranche release threshold (AAPS 6.4.4 counts it raised when lower, since a lower
