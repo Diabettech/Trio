@@ -269,6 +269,41 @@ import Testing
         #expect(closedBy() == .highTt)
     }
 
+    @Test("The activity monitor reads the temp target the loop applies, an older one resurfacing included") func loopTempTarget() throws {
+        let t0 = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 10)))
+        func target(_ minutesIn: Double, _ mgdl: Decimal?, duration: Decimal) -> TempTarget {
+            TempTarget(
+                name: nil, createdAt: t0.addingTimeInterval(minutesIn * 60), targetTop: mgdl, targetBottom: mgdl,
+                duration: duration, enteredBy: nil, reason: nil, isPreset: nil, enabled: nil, halfBasalTarget: nil
+            )
+        }
+        let schedule = BGTargets(
+            units: .mgdL, userPreferredUnits: .mgdL, targets: [BGTargetEntry(low: 100, high: 100, start: "00:00:00", offset: 0)]
+        )
+        /// What the loop applies, from Targets.lookup, and what the monitor's reader says, for the same file.
+        func both(_ targets: [TempTarget], at minutesIn: Double) throws -> (loop: Decimal?, monitor: Decimal?) {
+            let now = t0.addingTimeInterval(minutesIn * 60)
+            let (looked, index) = try Targets.lookup(targets: schedule, tempTargets: targets, profile: Profile(), now: now)
+            let entry = looked.targets[index]
+            return (entry.temptargetSet == true ? entry.low : nil, BoostV5Adapter.loopTempTarget(targets, now: now)?.targetBottom)
+        }
+        let first = target(0, 150, duration: 120) // 10:00, 150 mg/dL for two hours
+        let second = target(30, 120, duration: 15) // 10:30, replaced by a remote command: no cancel written
+        // While the second runs both see it; once it expires the loop applies the first again, and so must the monitor.
+        #expect(try both([first, second], at: 40) == (120, 120))
+        #expect(try both([first, second], at: 50) == (150, 150))
+        #expect(try both([first, second], at: 130) == (nil, nil))
+        // Replaced from the Adjustments screen, which writes a cancel a second before: nothing resurfaces.
+        let cancel = TempTarget.cancel(at: t0.addingTimeInterval(30 * 60 - 1))
+        #expect(try both([first, cancel, second], at: 50) == (nil, nil))
+        // A target or a cancel dated ahead hides nothing.
+        #expect(try both([first, target(90, 130, duration: 30)], at: 50) == (150, 150))
+        #expect(try both([first, TempTarget.cancel(at: t0.addingTimeInterval(90 * 60))], at: 50) == (150, 150))
+        // A malformed entry stops the search on both sides, even an expired one with a running target behind it.
+        #expect(try both([first, target(30, nil, duration: 10)], at: 50) == (nil, nil))
+        #expect(try both([], at: 50) == (nil, nil))
+    }
+
     private func overrideVariables(useOverride: Bool, target: Decimal) -> TrioCustomOrefVariables {
         TrioCustomOrefVariables(
             average_total_data: 0, weightedAverage: 0, currentTDD: 0, past2hoursAverage: 0, date: Date(),

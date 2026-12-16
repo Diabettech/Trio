@@ -524,6 +524,22 @@ enum BoostV5Adapter {
         )
     }
 
+    /// The temp target the loop applies at `now`, chosen as `Targets.lookup` chooses it from the same file:
+    /// newest first, past an expired or not yet started entry to the next older one, stopping at a cancel or a
+    /// malformed entry. `TempTargetsStorage.current()` looks at the newest entry only. A target set by remote
+    /// command, a Shortcut or the watch (all through `AdjustmentManager`), or downloaded from Nightscout,
+    /// replaces a running one without writing a cancel, so once the newer one expired `current()` reported none
+    /// while the loop applied the older one again. The activity monitor reads this, so it sees what the loop sees.
+    static func loopTempTarget(_ tempTargets: [TempTarget], now: Date) -> TempTarget? {
+        for target in tempTargets.sorted(by: { $0.createdAt > $1.createdAt }) {
+            let start = target.createdAt
+            if now >= start, target.duration == 0 { return nil }
+            guard target.targetBottom != nil, target.targetTop != nil else { return nil }
+            if now >= start, now < start.addingTimeInterval(Double(target.duration) * 60) { return target }
+        }
+        return nil
+    }
+
     /// Compact telemetry string appended to the determination reason (shadow + active).
     static func reasonTag(
         _ d: V5Decision,

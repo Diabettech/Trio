@@ -110,7 +110,8 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     private func setBoostRecoveryTarget(startMs: Double, endMs: Double, targetMgdl: Double) async {
         let overrideRunning = ((try? await overrideStorage.fetchLatestActiveOverride()) ?? nil) != nil
         guard RecoveryTarget.shouldSet(
-            tempTargetRunning: tempTargetsStorage.current() != nil, overrideRunning: overrideRunning
+            tempTargetRunning: BoostV5Adapter.loopTempTarget(tempTargetsStorage.recent(), now: Date()) != nil,
+            overrideRunning: overrideRunning
         ) else {
             debug(.healthKit, "Boost post-exercise: a temp target or override is running, so Boost sets none")
             return
@@ -448,7 +449,10 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         // it says; only the inactivity raise, which adds insulin, needs it open.
         // The raise stays closed under Boost's own recovery target (AAPS 6.4.0) and, since 6.4.4, for the whole
         // recovery window and on the cycle an exercise bout ends, read from the last cycle's state.
-        let runningTempTarget = tempTargetsStorage.current()
+        // The target as the loop applies it, which can be an older one that was replaced without a cancel
+        // (loopTempTarget). Read on the clock of this moment, not the refresh's start: a target set while the
+        // HealthKit reads above were in flight must count, as it will for the determination that follows.
+        let runningTempTarget = BoostV5Adapter.loopTempTarget(tempTargetsStorage.recent(), now: Date())
         let ownRecoveryTt = RecoveryTarget.boostOwnActive(
             recoveryEnabled: prefs.boostPostExerciseEnabled, nowMs: nowMs,
             windowEndMs: prev?.recoveryState?.recoveryWindowEndMs ?? 0,
