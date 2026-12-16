@@ -261,6 +261,40 @@ The sleep detector is advanced on the loop cadence (not only on HealthKit callba
 - **Pure NS `boostV5_*` RT fields** (`6067ec9a6d`, `2554b7f963`, `e0f18ddd0e` shadow field) — the underlying *behaviors* (confirm‑gate refactor, cumulative‑cap enforcement, composed‑floor computation) are ported; only the every‑cycle NS RT visibility fields are not (Trio surfaces state via the compact reason tag).
 - **Simple Mode pref masking** (`4dba4d534b`, `1629141b38`) — Simple Mode is an AndroidAPS preference‑masking layer with no Trio equivalent; the follow‑up raw‑read bypass across the shadow + HealthConnect ingest paths is likewise N/A (Trio has no Simple Mode, and reads activity/HR from HealthKit rather than HealthConnect).
 
+## Tools
+
+Four web tools describe Boost 6.4.4 as it runs on AAPS. Trio's Boost follows the same dose logic, with
+the differences listed above under "Faithfulness, and what is intentionally different", so they are useful here too.
+
+- [Simulator](https://diabettech.github.io/Boost/boost_simulator.html): how Boost sizes a dose from a
+  glucose level, trend and IOB.
+- [Analyser](https://diabettech.github.io/Boost/boost_analyser.html): reads your own Nightscout data and
+  compares Boost 6.4.4 with the system you used before it, or the one you use now. It reads a Trio
+  Nightscout. Records from this branch carry Boost version 6.4.4, so it labels them "Boost 6.4.4";
+  records from Trio without Boost are labelled "Trio". It was checked against Trio's upload format
+  with made-up records and has not yet been run on a Trio user's data.
+- [Tuning Guide](https://diabettech.github.io/Boost/boost_tuning_guide.html): what each setting does.
+- [Settings Map](https://diabettech.github.io/Boost/boost_settings_map.html): every setting at the step
+  of the dose it acts on, and which way it moves the insulin.
+
+The tools use the AAPS names for settings. Most match Trio's. These are the ones named differently:
+
+| In the tools (AAPS) | In Trio |
+|---|---|
+| Insulin budget scale | Sensitivity |
+| SMB Reduction Factor | SMB scale |
+| DynISF normal target | High temp target above |
+| Fast-carb fast-path | Fast-carb confirm |
+| Aggressive early confirm | Confirm sooner |
+| Force bolus primer | Force primer as bolus |
+| Acceleration primer (U) | Early primer ceiling (U) |
+
+Trio has no Boost dynamic ISF settings (Boost uses the ISF Trio presents), so those parts of the
+tools do not apply. The Analyser's replay form starts from the settings a record carries under
+their AAPS names. Trio uploads them under its own names, so for a Trio record the form holds the
+engine's defaults and the values need entering by hand, even though the page says they start from
+your own settings.
+
 ## Testing
 
 Two layers: deterministic **unit tests** of the pure core, and **backtests** that replay the port

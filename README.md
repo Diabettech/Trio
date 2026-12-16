@@ -3,7 +3,7 @@
 ## Boost in Trio
 
 This branch is Boost-in-Trio: Trio with the Boost meal logic from
-[Boost in AAPS](https://github.com/tim2000s/Boost) (6.3.3), maintained by Diabettech. It is not a
+[Boost in AAPS](https://github.com/Diabettech/Boost) (6.4.4), maintained by Diabettech. It is not a
 release of, or supported by, the Trio project. You build it yourself and you are responsible for how
 you use it. [BOOST.md](BOOST.md) describes the port in detail, including how steps and heart rate are
 used and what differs from AAPS.
@@ -126,6 +126,41 @@ protections" switch, off each time the dialog opens. With it on, that one run do
 limits on adding insulin above to the caps, Aggression, Hypo Caution, the cumulative cap, the primer
 or the two switches. The other rules and every setting's own limits still apply, and scheduled
 checks never take the override. This can add insulin, and only when you choose it.
+
+### Tools
+
+Four web tools describe Boost 6.4.4 as it runs on AAPS. Trio's Boost follows the same dose logic, with
+the differences listed in [BOOST.md](BOOST.md) under "Faithfulness, and what is intentionally
+different", so they are useful here too.
+
+- [Simulator](https://diabettech.github.io/Boost/boost_simulator.html): how Boost sizes a dose from a
+  glucose level, trend and IOB.
+- [Analyser](https://diabettech.github.io/Boost/boost_analyser.html): reads your own Nightscout data and
+  compares Boost 6.4.4 with the system you used before it, or the one you use now. It reads a Trio
+  Nightscout. Records from this branch carry Boost version 6.4.4, so it labels them "Boost 6.4.4";
+  records from Trio without Boost are labelled "Trio". It was checked against Trio's upload format
+  with made-up records and has not yet been run on a Trio user's data.
+- [Tuning Guide](https://diabettech.github.io/Boost/boost_tuning_guide.html): what each setting does.
+- [Settings Map](https://diabettech.github.io/Boost/boost_settings_map.html): every setting at the step
+  of the dose it acts on, and which way it moves the insulin.
+
+The tools use the AAPS names for settings. Most match Trio's. These are the ones named differently:
+
+| In the tools (AAPS) | In Trio |
+|---|---|
+| Insulin budget scale | Sensitivity |
+| SMB Reduction Factor | SMB scale |
+| DynISF normal target | High temp target above |
+| Fast-carb fast-path | Fast-carb confirm |
+| Aggressive early confirm | Confirm sooner |
+| Force bolus primer | Force primer as bolus |
+| Acceleration primer (U) | Early primer ceiling (U) |
+
+Trio has no Boost dynamic ISF settings (Boost uses the ISF Trio presents), so those parts of the
+tools do not apply. The Analyser's replay form starts from the settings a record carries under
+their AAPS names. Trio uploads them under its own names, so for a Trio record the form holds the
+engine's defaults and the values need entering by hand, even though the page says they start from
+your own settings.
 
 ## Introduction
 
