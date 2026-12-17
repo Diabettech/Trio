@@ -1,11 +1,16 @@
 import Foundation
 import HealthKit
+import os
 import Swinject
 
 /// Reads step + heart-rate activity from HealthKit and publishes a `BoostActivitySnapshot`
-/// for the Boost V5 engine's context (exercise / post-exercise / asleep). Observer queries
-/// (with background delivery) refresh on new data; an initial refresh runs at launch. Inert
-/// until the user grants Health read access (queries silently return nothing).
+/// for the Boost V5 engine's context (exercise / post-exercise / asleep). The loop refreshes it
+/// once per cycle, as AAPS runs its detector on each loop, and an initial refresh runs at launch.
+/// Inert until the user grants Health read access (queries silently return nothing).
+///
+/// Until 17 December 2026 HealthKit observer queries on steps and heart rate also called `refresh`.
+/// In a tester's log of 16 December they called it 3,273 times in two minutes while the iPhone was
+/// locked, and a loop waiting behind queued refreshes took 255 s (REVIEW.md).
 ///
 /// Each refresh runs the ported sensing modules: ActivityClassifier (step buckets + HR),
 /// SleepStateDetector, and PostExerciseRecovery — advancing the latter two machines from the
@@ -13,6 +18,7 @@ import Swinject
 /// settings tree lands. Sleep + post-exercise are enabled here (they steer V5 conservatively:
 /// no fast-carb overnight, reduced budget post-exercise); both become user settings later.
 protocol BoostActivityMonitor {
+    /// Returns when the snapshot is written. A caller that must not wait bounds it with `answer(within:else:_:)`.
     func refresh() async
     func requestAuthorization()
 }
@@ -32,10 +38,14 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     /// newest minute (AAPS WearStepSource.RESOLVE_GRACE_MS and StepFeed.availableForLieIn).
     static let watchResolveGrace: TimeInterval = 30 * 60
 
-    private var observers: [HKObserverQuery] = []
+    /// Seconds one HealthKit or pedometer read may take before it counts as failed, which the refresh already
+    /// handles as it does a locked iPhone. Refreshes run one at a time, so a read that never answered would
+    /// hold every later refresh. A modelling choice: reads took under 0.1 s in the logs seen so far. A refresh
+    /// in which every read times out takes up to about 36 s, since the pedometer's five reads run in turn.
+    static let readLimit: TimeInterval = 3
 
-    // Serialize refreshes. The step + HR observer callbacks (plus the launch refresh) each
-    // fire refresh() on their own Task; without serialization two concurrent runs read the
+    // Serialize refreshes. The launch, Health-permission and loop refreshes each
+    // call refresh() on their own Task; without serialization two concurrent runs read the
     // same previous snapshot, advance the sleep/recovery state machines independently, and
     // the last writer wins — silently dropping a machine transition. Chaining each refresh
     // after the previous one makes the prev-read → step → snapshot-write atomic. The lock
@@ -74,23 +84,13 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     init(resolver: Resolver) {
         injectServices(resolver)
         guard HKHealthStore.isHealthDataAvailable() else { return }
-        startObserving()
+        // Builds before 17 December 2026 registered hourly background delivery for the observers; it persists
+        // across launches until disabled.
+        for type in [stepType, hrType].compactMap({ $0 }) {
+            healthKitStore.disableBackgroundDelivery(for: type) { _, _ in }
+        }
         Task { await refresh() }
         debug(.healthKit, "BoostActivityMonitor did create")
-    }
-
-    private func startObserving() {
-        for type in [stepType, hrType].compactMap({ $0 }) {
-            let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completion, _ in
-                Task {
-                    await self?.refresh()
-                    completion()
-                }
-            }
-            healthKitStore.execute(query)
-            observers.append(query)
-            healthKitStore.enableBackgroundDelivery(for: type, frequency: .hourly) { _, _ in }
-        }
     }
 
     /// The running override's target in mg/dL, as the loop reads it (the newest enabled override; 0 and 6 mean it
@@ -143,7 +143,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     }
 
     /// Request HealthKit READ access for Boost's activity inputs (steps, heart rate, resting HR).
-    /// The observers are registered at launch but stay inert until read access is granted, and the
+    /// The reads return nothing until read access is granted, and the
     /// app otherwise only requests Health access via the separate Apple Health integration toggle —
     /// so without this, enabling Boost leaves activity / sleep / post-exercise sensing silently off.
     /// Called when the user enables Boost. Idempotent: iOS shows the prompt only until the user has
@@ -663,7 +663,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     /// nil when the read failed.
     private func sumSteps(since: Date, now: Date) async -> Double? {
         guard let stepType else { return 0 }
-        return await withCheckedContinuation { continuation in
+        return await answer(within: Self.readLimit, else: nil) { finish in
             let predicate = HKQuery.predicateForSamples(withStart: since, end: now)
             let query = HKStatisticsQuery(
                 quantityType: stepType,
@@ -671,9 +671,9 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 options: .cumulativeSum
             ) { _, stats, error in
                 if Self.stepReadFailed(error) {
-                    continuation.resume(returning: nil)
+                    finish(nil)
                 } else {
-                    continuation.resume(returning: stats?.sumQuantity()?.doubleValue(for: .count()) ?? 0)
+                    finish(stats?.sumQuantity()?.doubleValue(for: .count()) ?? 0)
                 }
             }
             healthKitStore.execute(query)
@@ -701,14 +701,14 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     /// Whether HealthKit holds at least one HR sample in [since, now]; nil when the query failed.
     private func anyHrSample(since: Date, now: Date) async -> Bool? {
         guard let hrType else { return false }
-        return await withCheckedContinuation { continuation in
+        return await answer(within: Self.readLimit, else: nil) { finish in
             let query = HKSampleQuery(
                 sampleType: hrType,
                 predicate: HKQuery.predicateForSamples(withStart: since, end: now),
                 limit: 1,
                 sortDescriptors: nil
             ) { _, samples, error in
-                continuation.resume(returning: error == nil ? !(samples ?? []).isEmpty : nil)
+                finish(error == nil ? !(samples ?? []).isEmpty : nil)
             }
             healthKitStore.execute(query)
         }
@@ -720,7 +720,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     /// weighted average degrade to a simple mean rather than divide-by-zero.
     private func fetchHrReadings(since: Date, now: Date) async -> [SleepHrReading] {
         guard let hrType else { return [] }
-        return await withCheckedContinuation { continuation in
+        return await answer(within: Self.readLimit, else: []) { finish in
             let predicate = HKQuery.predicateForSamples(withStart: since, end: now)
             let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: true)
             let query = HKSampleQuery(
@@ -737,7 +737,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                         isValid: true
                     )
                 }
-                continuation.resume(returning: readings)
+                finish(readings)
             }
             healthKitStore.execute(query)
         }
@@ -748,14 +748,14 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     /// p10s for SleepHistoryTracker. Empty if no HR access / no samples.
     private func fetchHrBpms(since: Date, to: Date) async -> [Double] {
         guard let hrType, to > since else { return [] }
-        return await withCheckedContinuation { continuation in
+        return await answer(within: Self.readLimit, else: []) { finish in
             let predicate = HKQuery.predicateForSamples(withStart: since, end: to)
             let query = HKSampleQuery(
                 sampleType: hrType, predicate: predicate,
                 limit: HKObjectQueryNoLimit, sortDescriptors: nil
             ) { _, samples, _ in
                 let bpms = (samples as? [HKQuantitySample] ?? []).map { $0.quantity.doubleValue(for: self.bpmUnit) }
-                continuation.resume(returning: bpms)
+                finish(bpms)
             }
             healthKitStore.execute(query)
         }
@@ -763,7 +763,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
 
     private func latestQuantity(_ type: HKQuantityType?, unit: HKUnit, since: Date, now: Date) async -> Double? {
         guard let type else { return nil }
-        return await withCheckedContinuation { continuation in
+        return await answer(within: Self.readLimit, else: nil) { finish in
             let predicate = HKQuery.predicateForSamples(withStart: since, end: now)
             let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
             let query = HKSampleQuery(
@@ -773,7 +773,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 sortDescriptors: [sort]
             ) { _, samples, _ in
                 let value = (samples?.first as? HKQuantitySample)?.quantity.doubleValue(for: unit)
-                continuation.resume(returning: value)
+                finish(value)
             }
             healthKitStore.execute(query)
         }
@@ -806,7 +806,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
         let start = cal.date(byAdding: .day, value: -days, to: anchor) ?? anchor
         var interval = DateComponents()
         interval.day = 1
-        return await withCheckedContinuation { continuation in
+        return await answer(within: Self.readLimit, else: (.init(), [:], todayIndex)) { finish in
             let predicate = HKQuery.predicateForSamples(withStart: start, end: now)
             let query = HKStatisticsCollectionQuery(
                 quantityType: stepType,
@@ -836,7 +836,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 for (src, totals) in perSource {
                     multi = ActivityLoadTracker.mergeSource(multi, source: src, totals: totals, todayIndex: todayIndex)
                 }
-                continuation.resume(returning: (multi, todayBySource, todayIndex))
+                finish((multi, todayBySource, todayIndex))
             }
             healthKitStore.execute(query)
         }
@@ -845,7 +845,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     /// Canonical step sources that produced steps in the last `minutes` minutes — the "fresh" set.
     private func freshStepSources(minutes: Double, now: Date) async -> Set<String> {
         guard let stepType else { return [] }
-        return await withCheckedContinuation { continuation in
+        return await answer(within: Self.readLimit, else: []) { finish in
             let predicate = HKQuery.predicateForSamples(withStart: now.addingTimeInterval(-minutes * 60), end: now)
             let query = HKStatisticsQuery(
                 quantityType: stepType,
@@ -858,7 +858,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                         fresh.insert(self.canonicalId(src))
                     }
                 }
-                continuation.resume(returning: fresh)
+                finish(fresh)
             }
             healthKitStore.execute(query)
         }
@@ -867,7 +867,7 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
     /// Recent HR samples tagged with their source, for `HrSourceResolver` (visibility only).
     private func fetchHrSourceReadings(since: Date, now: Date) async -> [HrSourceResolver.Reading] {
         guard let hrType else { return [] }
-        return await withCheckedContinuation { continuation in
+        return await answer(within: Self.readLimit, else: []) { finish in
             let predicate = HKQuery.predicateForSamples(withStart: since, end: now)
             let query = HKSampleQuery(
                 sampleType: hrType, predicate: predicate,
@@ -876,9 +876,27 @@ final class BaseBoostActivityMonitor: BoostActivityMonitor, Injectable {
                 let readings = (samples as? [HKQuantitySample] ?? []).map { s in
                     HrSourceResolver.Reading(device: s.sourceRevision.source.name, timestamp: s.endDate)
                 }
-                continuation.resume(returning: readings)
+                finish(readings)
             }
             healthKitStore.execute(query)
         }
+    }
+}
+
+/// Runs `start`, which answers through its callback, and returns `fallback` when no answer came within `limit`
+/// seconds. A later answer is dropped. HealthKit, CoreMotion and an awaited task have no time limit of their own.
+// shortcut: a read that outlives the limit is left running, stop the query once a log shows them piling up.
+func answer<T>(within limit: TimeInterval, else fallback: T, _ start: (@escaping (T) -> Void) -> Void) async -> T {
+    let answered = OSAllocatedUnfairLock(initialState: false)
+    return await withCheckedContinuation { continuation in
+        let finish: (T) -> Void = { value in
+            let first = answered.withLock { done in
+                defer { done = true }
+                return !done
+            }
+            if first { continuation.resume(returning: value) }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + limit) { finish(fallback) }
+        start(finish)
     }
 }

@@ -647,17 +647,26 @@ final class BaseAPSManager: APSManager, Injectable {
             _ = try await autosense()
 
             // Boost: advance the activity/sleep state machine on the loop cadence (AAPS runs its
-            // sleep detector every invoke). Without this the detector only updates on HealthKit
-            // observer callbacks, which go quiet overnight exactly when drought-based sleep should
-            // engage — leaving the snapshot stale and silently disengaging night-mode suppression.
-            // Awaited so this cycle's determination reads the freshly-written snapshot (HealthKit
-            // completion handlers always fire, so this can't hang the loop; the snapshot's 30-min
-            // staleness guard is the backstop). Only when Boost is enabled — when off, nothing reads
-            // the snapshot, so the HealthKit work would be pure waste.
+            // sleep detector every invoke). This is the detector's only regular run: the HealthKit
+            // observers that also ran it were removed on 17 December 2026, so without it the snapshot
+            // goes stale and night-mode suppression silently disengages.
+            // Awaited so this cycle's determination reads the freshly-written snapshot, for up to 5 s
+            // (a refresh takes about 50 ms). After that the cycle uses the last snapshot, which the
+            // 30-minute staleness rule governs, and the refresh finishes behind it: on 16 December 2026
+            // one tester's loop waited here for 255 s at 45 mg/dL, and seven more did not finish, here or
+            // in the three steps above (the log cannot tell which). Only when Boost is enabled:
+            // when off, nothing reads the snapshot, so the HealthKit work would be pure waste.
             let boostPrefs = storage.retrieve(OpenAPS.Settings.preferences, as: Preferences.self)
             let boostEnabled = (boostPrefs?.boostMode ?? .off) != .off
             if boostEnabled {
-                await boostActivityMonitor.refresh()
+                let monitor = boostActivityMonitor
+                let refreshed = await answer(within: 5, else: false) { finish in
+                    Task {
+                        await monitor?.refresh()
+                        finish(true)
+                    }
+                }
+                if !refreshed { warning(.loop, "Boost activity refresh took over 5 s; this cycle uses the last snapshot") }
             }
 
             // Composed brake-floor hypo-gate (2026-07-08, AAPS 9110ef2520 + 8b492a08e7). The floor is

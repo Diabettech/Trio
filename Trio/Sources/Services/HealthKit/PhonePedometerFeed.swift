@@ -58,12 +58,12 @@ final class PhonePedometerFeed: @unchecked Sendable {
     private static func motionQuery(_ pedometer: CMPedometer) -> Query {
         { from, to in
             guard CMPedometer.isStepCountingAvailable() else { return (nil, "unavailable") }
-            return await withCheckedContinuation { continuation in
+            return await answer(within: BaseBoostActivityMonitor.readLimit, else: (nil, "timeout")) { finish in
                 pedometer.queryPedometerData(from: from, to: to) { data, error in
                     if let error = error as NSError? {
-                        continuation.resume(returning: (nil, "\(error.domain) \(error.code)"))
+                        finish((nil, "\(error.domain) \(error.code)"))
                     } else {
-                        continuation.resume(returning: (data?.numberOfSteps.intValue ?? 0, nil))
+                        finish((data?.numberOfSteps.intValue ?? 0, nil))
                     }
                 }
             }

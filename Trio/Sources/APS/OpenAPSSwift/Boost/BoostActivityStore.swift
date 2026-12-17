@@ -60,7 +60,8 @@ struct BoostActivitySnapshot: Codable, Sendable {
     /// after `now` is no more evidence than an old one. Before 15 December 2026 only age was checked, so any
     /// snapshot dated after the clock counted as fresh: the hosted tests, which run on a fixed earlier clock, read
     /// the simulator's own SLEEPING snapshot at night and failed (REVIEW.md). The loop refreshes the snapshot
-    /// before each determination, so there it is always seconds old under either rule.
+    /// before each determination and waits up to 5 s for it, so there it is seconds old under either rule
+    /// unless refreshes have been failing to finish.
     func isFresh(at now: Date) -> Bool {
         abs(now.timeIntervalSince(updatedAt)) <= 1800
     }
