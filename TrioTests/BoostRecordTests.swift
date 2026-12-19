@@ -59,7 +59,7 @@ import Testing
         let s = record(smb: 1.0, v1: 2.0, state: "COMMITTED", doser: "v6", limit: .committedCap, limitU: 1.0)
             .summary(delivered: true, mmol: false)
         #expect(s.hasPrefix(
-            "Gave 1.00 U now + 3.50 U/h for 30 min. Meal under way. The meal-dose limit of 1.00 U (setting: Committed cap (U)) (standard dose would be 2.00 U)."
+            "Gave 1.00 U now + 3.50 U/h for 30 min. Meal under way. The meal-dose limit of 1.00 U (setting: Meal dose cap, committed (U)) (standard dose would be 2.00 U)."
         ))
         #expect(s.contains("| Glucose: 195 ↑ +15/5min, heading to 331 |"))
         #expect(s.contains("| Insulin: IOB 5.1 U, COB 81 g |"))
@@ -400,8 +400,14 @@ import Testing
     }
 
     @Test("Each limit a user can change names its setting by the title on Trio's settings screens") func settingNames() {
-        #expect(BoostLimit.committedCap.words(limitU: 1) == "The meal-dose limit of 1.00 U (setting: Committed cap (U))")
-        #expect(BoostLimit.confirmedCap.words(limitU: 2.5) == "The meal-dose limit of 2.50 U (setting: Confirmed cap (U))")
+        #expect(
+            BoostLimit.committedCap
+                .words(limitU: 1) == "The meal-dose limit of 1.00 U (setting: Meal dose cap, committed (U))"
+        )
+        #expect(
+            BoostLimit.confirmedCap
+                .words(limitU: 2.5) == "The meal-dose limit of 2.50 U (setting: Meal dose cap, confirmed (U))"
+        )
         #expect(
             BoostLimit.maxIobHeadroom.words(limitU: nil) ==
                 "Insulin on board at Boost's limit (settings: Boost max IOB (U), or Maximum Insulin on Board (IOB) if lower)"
@@ -413,7 +419,7 @@ import Testing
         #expect(BoostLimit.nightMode.words(limitU: nil) == "Night mode (setting: Boost Night Mode)")
         #expect(
             BoostLimit.recoveryTt.words(limitU: 1.2) ==
-                "The limit of 1.20 U under Boost's post-exercise recovery target (settings: SMB scale and Boost Bolus Cap (U))"
+                "The limit of 1.20 U under Boost's post-exercise recovery target (settings: SMB scale and Standard dose cap (U))"
         )
         #expect(
             BoostLimit.lgsThreshold.words(limitU: nil, lgsThreshold: "84") ==

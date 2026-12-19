@@ -131,7 +131,7 @@ final class BoostV5AutoConfigTests: XCTestCase {
         XCTAssertTrue(s.rationale.contains { $0.contains("Aggression") })
         // Amendment (AAPS fe9d8a1a13 #6): the committedCap rationale is honest about BOTH terms —
         // the TDD/40 floor binds for most cohort users, not just "routine SMB size".
-        XCTAssertTrue(s.rationale.contains { $0.contains("Committed cap") && $0.contains("TDD/40") })
+        XCTAssertTrue(s.rationale.contains { $0.contains("Meal dose cap, committed") && $0.contains("TDD/40") })
     }
 
     // MARK: - Application of the suggestion (BoostV5AutoConfigApply): per-knob resolution

@@ -7,7 +7,7 @@ differs from AAPS. A numeric or on/off AAPS Boost key that is neither mapped nor
 reported on stderr with exit status 1, so such a setting AAPS adds cannot pass unnoticed; String keys
 (HH:mm times and stored state) are listed in a comment for checking by hand.
 
-    python3 BoostPort/scripts/aaps_boost_settings.py ~/StudioProjects/Boost-v1-parity-aaps-644 4.0.0-boost-6.4.4
+    python3 BoostPort/scripts/aaps_boost_settings.py ~/StudioProjects/Boost-v1-parity-aaps-644 4.0.0-boost-6.4.5
 """
 import re
 import subprocess

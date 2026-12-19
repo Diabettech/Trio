@@ -10,7 +10,7 @@ import Testing
 /// tranche and step ranges wider or narrower than AAPS, and fourteen settings read from the file with no
 /// range at all, so an imported post-exercise target of 50 mg/dL would have been used as it stood.
 @Suite("Boost settings match AAPS") struct BoostSettingsAapsTests {
-    // AAPS 4.0.0-boost-6.4.4, from BoostPort/scripts/aaps_boost_settings.py
+    // AAPS 4.0.0-boost-6.4.5, from BoostPort/scripts/aaps_boost_settings.py
     static let numeric: [(field: String, aaps: String, def: Decimal, min: Decimal, max: Decimal)] = [
         ("boostDynIsfNormalTarget", "ApsBoostDynIsfNormalTarget", 99.0, 70, 120),
         ("boostBolus", "ApsBoostBolus", 2.5, 0.1, 10.0),

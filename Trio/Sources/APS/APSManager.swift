@@ -1158,10 +1158,10 @@ final class BaseAPSManager: APSManager, Injectable {
         switch knob {
         case .aggression: return "Aggression"
         case .hypoCaution: return "Hypo Caution"
-        case .confirmedCapU: return "Confirmed cap (U)"
-        case .committedCapU: return "Committed cap (U)"
+        case .confirmedCapU: return "Meal dose cap, confirmed (U)"
+        case .committedCapU: return "Meal dose cap, committed (U)"
         case .cumulativeSmbCap60Min: return "Cumulative SMB cap / 60 min (U)"
-        case .boostBolus: return "Boost Bolus Cap (U)"
+        case .boostBolus: return "Standard dose cap (U)"
         case .primerCapU: return "Early primer ceiling (U)"
         case .fastCarbConfirm: return "Fast-carb confirm"
         case .aggressiveEarlyConfirm: return "Confirm sooner"

@@ -3,7 +3,7 @@
 ## Boost in Trio
 
 This branch is Boost-in-Trio: Trio with the Boost meal logic from
-[Boost in AAPS](https://github.com/Diabettech/Boost) (6.4.4), maintained by Diabettech. It is not a
+[Boost in AAPS](https://github.com/Diabettech/Boost) (6.4.5), maintained by Diabettech. It is not a
 release of, or supported by, the Trio project. You build it yourself and you are responsible for how
 you use it. [BOOST.md](BOOST.md) describes the port in detail, including how steps and heart rate are
 used and what differs from AAPS.
@@ -19,7 +19,7 @@ The Boost settings are under Settings › Features. They do not appear in the se
 | Boost Night Mode | Overnight SMB limits. |
 | Advanced Boost Settings › Auto-config | Run auto-config now, described below. |
 | Advanced Boost Settings › Latest Boost cycle | What Boost decided on the last loop, in words. |
-| Advanced Boost Settings › Dosing (advanced) | Sensitivity, the dose caps, the switches (Fast-carb confirm, Phase-3 composed brake floor, Confirm sooner, Velocity-budget floor), the primer and the confirm tranche. |
+| Advanced Boost Settings › Dosing (advanced) | Sensitivity, the meal dose caps, the switches (Fast-carb confirm, Phase-3 composed brake floor, Confirm sooner, Velocity-budget floor), the primer and the confirm tranche. |
 | Advanced Boost Settings, other sections | Night Mode timing and gating (with the high temp target that switches Boost off), V6 Pre-Meal, and Exercise (steps, heart rate, post-exercise). |
 
 Each setting shows its description under its title. The SMB basal minutes settings are Trio's own,
@@ -36,7 +36,7 @@ Auto-config sets Boost's V6 settings from your own history, so you do not have t
 start. It runs only with Boost in Active mode. The first setup needs 1,500 glucose readings in the last 14 days, the oldest
 of them at least 7 days old, and uses those 14 days. Until there is enough history
 it is tried again on each loop cycle. Straight after the first setup, and then every 7 days, a weekly
-check runs on the last 28 days. The first weekly check only records where the dose caps, Aggression
+check runs on the last 28 days. The first weekly check only records where the meal dose caps, Aggression
 and Hypo Caution sit, so it does not move them; it can still work out the cumulative cap and the
 primer again, switch the fast-carb fast-path or aggressive early confirm off, and move the primer to
 a temp basal.
@@ -45,10 +45,10 @@ It reads your time below 70 mg/dL (3.9 mmol/L) and below 54 mg/dL (3.0 mmol/L), 
 dose (the window's total divided by its days), the size of your SMBs and your manual boluses.
 
 At the first setup, a setting you have changed yourself is kept. A value counts as yours when it is
-different from every default Boost has shipped; for the three dose caps, moving the slider at all
-also counts. The weekly check does not replace Aggression, Hypo Caution or the two dose caps. It
+different from every default Boost has shipped; for the two meal dose caps and the cumulative SMB cap, moving the slider at all
+also counts. The weekly check does not replace Aggression, Hypo Caution or the two meal dose caps. It
 moves them with the change in the value it derives: Aggression and Hypo Caution by the same amount,
-and the confirmed and committed caps by the same proportion. A value you set therefore keeps its
+and the confirmed and committed meal dose caps by the same proportion. A value you set therefore keeps its
 distance (or, for a cap, its ratio) to the derived one. The cumulative SMB cap and the primer are
 worked out again from the caps, unless you have set them yourself. A switch you have set is never
 changed.
@@ -71,18 +71,22 @@ each setting did.
 |---|---|---|---|
 | Aggression | 1.0; 0.92 when time below 70 is over 4 %; 0.85 when hypo-prone | 0.85 to 1.0 | Moves by the same amount as the derived value, at most 25 % of its value in one check. A new value must come out twice in a row. Never raised above 1.0. |
 | Hypo Caution | 1.0, plus 0.25 for each point that time below 70 is over 4 %, plus 0.5 for each point that time below 54 is over 1 %, rounded to 0.1 | 1.0 to 2.0 | Moves by the same amount as the derived value, at most 25 % of its value in one check. A new value must come out twice in a row. |
-| Confirmed dose cap | The larger of your 90th percentile manual bolus (with at least 10 of them) and your 95th percentile SMB | 1.5 to 7.5 U | Moves in proportion to the derived value, at most 25 % in one check. A change of 0.47 U or less is not written. |
-| Committed dose cap | The larger of your 75th percentile SMB and your daily dose divided by 40 | 0.25 to 5.0 U | As the confirmed cap. A change of 0.07 U or less is not written. |
-| Cumulative SMB cap (60 min) | Confirmed cap plus twice the committed cap | 1.0 to 10.0 U | Worked out again from the two caps |
-| Acceleration primer (Early primer ceiling) | Committed cap times 0.75 (well controlled), 0.6 (default) or 0.375 (hypo-prone) | Up to the committed cap, and at most 2.5 U | Worked out again from the committed cap. A change of 0.056 U or less is not written. |
+| Meal dose cap, confirmed | The larger of your 90th percentile manual bolus (with at least 10 of them) and your 95th percentile SMB | 1.5 to 7.5 U | Moves in proportion to the derived value, at most 25 % in one check. A change of 0.47 U or less is not written. |
+| Meal dose cap, committed | The larger of your 75th percentile SMB and your daily dose divided by 40 | 0.25 to 5.0 U | As the confirmed meal dose cap. A change of 0.07 U or less is not written. |
+| Cumulative SMB cap (60 min) | The confirmed meal dose cap plus twice the committed meal dose cap | 1.0 to 10.0 U | Worked out again from the two meal dose caps |
+| Acceleration primer (Early primer ceiling) | The committed meal dose cap times 0.75 (well controlled), 0.6 (default) or 0.375 (hypo-prone) | Up to the committed meal dose cap, and at most 2.5 U | Worked out again from the committed meal dose cap. A change of 0.056 U or less is not written. |
 | Primer delivery (bolus or temp basal) | Bolus when well controlled, temp basal otherwise | | Temp basal after one check that is not well controlled. Bolus again only after two well-controlled checks in a row, and only when auto-config set the temp basal. "Force primer as bolus" overrides it, and auto-config never changes that setting. |
 | Fast-carb fast-path (Fast-carb confirm) | On, except when hypo-prone | | Off on the first check that does not allow it. On again only after two checks in a row that allow it. |
 | Aggressive early confirm (Confirm sooner) | On only when well controlled | | As the fast-carb fast-path |
 | Velocity-budget floor (high tail) | On only when well controlled | | Not checked again |
-| Boost Bolus Cap (no setting on the screen) | Copied from your Trio maximum bolus | 0.1 to 10.0 U | Not checked again |
+| Standard dose cap | Copied from your Trio maximum bolus | 0.1 to 10.0 U | Not checked again |
 
-The confirm tranche release threshold (Tranche release threshold) is not set by auto-config in Trio, unlike AAPS 6.3.3, and stays
-at its default of 0.48 unless you change it.
+From 16 December 2026 auto-config also sets the confirm tranche release threshold (Tranche release
+threshold), as AAPS does. It reads 45 days of the meals Boost confirmed, and needs at least 15 of them
+that can be labelled large or small, with 5 of each. The threshold starts at 0.48 and auto-config only
+raises it, so the held part of a confirmed dose is released less often. It is worked out at first setup
+and on every weekly check, and at Re-run while it is at 0.48. A value you set yourself is kept. It matters only with
+the confirm tranche switched on, which is off by default.
 
 A check with less than 7 days or 1,500 glucose readings changes nothing and is skipped. It does not
 reset a run of two checks. After the first setup, the weekly check can move a setting outside the
@@ -129,15 +133,15 @@ checks never take the override. This can add insulin, and only when you choose i
 
 ### Tools
 
-Four web tools describe Boost 6.4.4 as it runs on AAPS. Trio's Boost follows the same dose logic, with
+Four web tools describe Boost 6.4.5 as it runs on AAPS. Trio's Boost follows the same dose logic, with
 the differences listed in [BOOST.md](BOOST.md) under "Faithfulness, and what is intentionally
 different", so they are useful here too.
 
 - [Simulator](https://diabettech.github.io/Boost/boost_simulator.html): how Boost sizes a dose from a
   glucose level, trend and IOB.
 - [Analyser](https://diabettech.github.io/Boost/boost_analyser.html): reads your own Nightscout data and
-  compares Boost 6.4.4 with the system you used before it, or the one you use now. It reads a Trio
-  Nightscout. Records from this branch carry Boost version 6.4.4, so it labels them "Boost 6.4.4";
+  compares Boost 6.4.5 with the system you used before it, or the one you use now. It reads a Trio
+  Nightscout. Records from this branch carry Boost version 6.4.5, so it labels them "Boost 6.4.5";
   records from Trio without Boost are labelled "Trio". It was checked against Trio's upload format
   with made-up records and has not yet been run on a Trio user's data.
 - [Tuning Guide](https://diabettech.github.io/Boost/boost_tuning_guide.html): what each setting does.

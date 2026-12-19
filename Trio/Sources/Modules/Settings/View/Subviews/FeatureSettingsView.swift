@@ -173,17 +173,17 @@ private struct BoostAdvancedSettingsView: View {
                 }
             }
 
-            Section(header: Text("Boost base-engine SMB sizing")) {
+            Section(header: Text("Standard dose sizing (no meal confirmed)")) {
                 BoostSliderRow(
-                    title: "Boost Bolus Cap (U)", info: BoostSettingInfo.boostBolus,
+                    title: "Standard dose cap (U)", info: BoostSettingInfo.boostBolus,
                     value: $state.boostBolus, range: 0.1 ... 10, step: 0.1
                 )
                 BoostSliderRow(
-                    title: "Boost Insulin Required %", info: BoostSettingInfo.boostInsulinReqPct,
+                    title: "Standard dose insulin required %", info: BoostSettingInfo.boostInsulinReqPct,
                     value: $state.boostInsulinReqPct, range: 30 ... 100, step: 1
                 )
                 BoostSliderRow(
-                    title: "Boost Scale Value", info: BoostSettingInfo.boostScale,
+                    title: "Standard dose scale", info: BoostSettingInfo.boostScale,
                     value: $state.boostScale, range: 0.1 ... 3, step: 0.1
                 )
             }
@@ -195,12 +195,12 @@ private struct BoostAdvancedSettingsView: View {
                     value: $state.boostV5Sensitivity, range: 0.8 ... 1.2, step: 0.05
                 )
                 BoostSliderRow(
-                    title: "Confirmed cap (U)", info: BoostSettingInfo.confirmedCap,
+                    title: "Meal dose cap, confirmed (U)", info: BoostSettingInfo.confirmedCap,
                     value: $state.boostV5ConfirmedCapU, range: 0 ... 7.5, step: 0.05,
                     onUserEdit: state.markBoostV5ConfirmedCapUserSet
                 )
                 BoostSliderRow(
-                    title: "Committed cap (U)", info: BoostSettingInfo.committedCap,
+                    title: "Meal dose cap, committed (U)", info: BoostSettingInfo.committedCap,
                     value: $state.boostV5CommittedCapU, range: 0 ... 5.0, step: 0.05,
                     onUserEdit: state.markBoostV5CommittedCapUserSet
                 )
@@ -429,7 +429,7 @@ private struct BoostAutoConfigActionView: View {
         )
         static let rerun = Texts(
             title: "Re-run auto-config",
-            intro: "This sets every auto-config setting that is at its default from your last 14 days. Settings that are not at their default stay where they are. The 60-minute cumulative cap is the exception: when auto-config set it, it is worked out again from the new caps. While your time low is above auto-config's limit, the meal caps and the cumulative cap are not raised from their defaults; the Boost Bolus Cap and the primer are set from history as on a new install. Max IOB, Boost max IOB and your other settings do not change. Nothing changes until you tap Apply.",
+            intro: "This sets every auto-config setting that is at its default from your last 14 days. Settings that are not at their default stay where they are. The 60-minute cumulative cap is the exception: when auto-config set it, it is worked out again from the new caps. While your time low is above auto-config's limit, the meal dose caps and the cumulative cap are not raised from their defaults; the Standard dose cap and the primer are set from history as on a new install. Max IOB, Boost max IOB and your other settings do not change. Nothing changes until you tap Apply.",
             apply: "Apply",
             confirmTitle: "Set these from your history?",
             confirm: "The settings at their default are replaced by the new values. Boost doses with them from the next loop cycle.",
@@ -719,19 +719,19 @@ private enum BoostSettingInfo {
     static let nightModeBgOffset =
         "SMBs are disabled when BG is below the profile target plus this offset. This gates night mode; it does not raise the target. Default: 1.5 mmol/L (27 mg/dL)"
     static let runAutoConfig =
-        "Auto-config re-derives the dose caps, aggression and hypo caution from the last 28 days of your own history. It runs by itself every 7 days; this runs it now and shows what it did. It needs Boost Active, first set-up finished, and 24 hours since the last run. A raise is held back while time below 70 mg/dL is over 4.0% or time below 54 mg/dL is 1.0% or more."
+        "Auto-config re-derives the meal dose caps, aggression and hypo caution from the last 28 days of your own history. It runs by itself every 7 days; this runs it now and shows what it did. It needs Boost Active, first set-up finished, and 24 hours since the last run. A raise is held back while time below 70 mg/dL is over 4.0% or time below 54 mg/dL is 1.0% or more."
     static let resetAutoConfig =
         "Puts every auto-config setting that has been raised back to its default. Settings that have been lowered stay where they are."
     static let rerunAutoConfig =
         "Sets the auto-config settings that are at their default from your last 14 days. Allowed after a reset, or 5 days after auto-config last ran. Needs Boost Active."
     static let boostBolus =
-        "Maximum individual bolus from Boost's base engine. Auto-config sets it from your pump's max bolus. Default: 2.5 U"
+        "Largest single dose from a Boost tier. Meal doses have their own caps. Auto-config sets it from your pump's max bolus. Default: 2.5 U"
     static let boostInsulinReqPct =
         "Percentage of the algorithm's insulin requirement that Boost's base engine delivers as an SMB. Default: 50"
     static let boostScale =
         "Multiplier for the Boost tier doses, scaled by the profile %. When the scaled value is 3 or more, the UAM Boost tiers (3 and 4) are off. Default: 1.0"
     static let overrideHypoProtections =
-        "Lets this one run raise the dose caps and aggression, lower hypo caution, and switch on Confirm sooner and Fast-carb confirm even though your time below 70 or 54 mg/dL is over the limit that normally holds them back. Lowerings still apply, and every value stays inside its own limits. The automatic runs keep the protections."
+        "Lets this one run raise the meal dose caps, the cumulative SMB cap, the primer and aggression, lower hypo caution, and switch on Confirm sooner and Fast-carb confirm even though your time below 70 or 54 mg/dL is over the limit that normally holds them back. Lowerings still apply, and every value stays inside its own limits. The automatic runs keep the protections."
     static let boostMaxIob =
         "The most insulin on board at which Boost may still add an SMB. Boost uses this or your max IOB, whichever is lower, so at the default of 12 U it uses your max IOB and follows it when it changes. Set a lower value to hold Boost below max IOB. Default: 12 U. Range 0.1–12 U."
     static let allowWithHighTt =
@@ -742,7 +742,7 @@ private enum BoostSettingInfo {
     static let committedCap =
         "Hard upper limit on the per-cycle committed meal SMB, up to 5.0 U. Auto-config sets it from your history and goes above 2.5 U only when your daily dose is above about 100 U or a quarter or more of your SMBs are above 2.5 U. Default: 0.5 U"
     static let cumulativeCap =
-        "Total SMB insulin (U) that may be delivered in any rolling 60-minute window. Caps insulin stacking during sustained climbs. Set to 0 to disable. Factory default: 10 U (non-binding); auto-configuration tightens it to your own history (Confirmed cap + 2× Committed cap)."
+        "Total SMB insulin (U) that may be delivered in any rolling 60-minute window. Caps insulin stacking during sustained climbs. Set to 0 to disable. Factory default: 10 U (non-binding); auto-configuration tightens it to your own history (the confirmed Meal dose cap + 2× the committed Meal dose cap)."
     static let fastCarbConfirm =
         "When a rise is sharp AND accelerating AND the meal score corroborates (and you're awake, not exercising), Boost confirms the meal in one cycle instead of waiting — so fast carbs get covered ~15 min earlier. Replay-validated to avoid firing on sleep/compression. Toggle off to revert to the standard observe-confirm timing."
     static let composedFloor =
@@ -750,7 +750,7 @@ private enum BoostSettingInfo {
     static let aggressiveEarlyConfirm =
         "Confirms a meal one cycle sooner still when its signal is confirm-strength on two consecutive cycles — the same shot, delivered a touch earlier. Because it occasionally commits to a rise that would have faded, it adds a little insulin, so it is set automatically only for users whose recent low-glucose exposure is well within target. Default OFF; auto-config turns it on where it is safe."
     static let velocityBudget =
-        "When you are above 180 mg/dL but oref calculates no extra insulin is needed, this delivers a small hold — up to 0.5 U, capped at your committed cap and your IOB headroom — to bring highs down a little faster. Excludes decelerating highs, sleep, and the post-rescue window; all hard hypo gates still apply. Default OFF. Uses the same hypo gate as the brake floor (14-day time below 63 mg/dL under 2.0% and below 70 mg/dL under 3.5%)."
+        "When you are above 180 mg/dL but oref calculates no extra insulin is needed, this delivers a small hold — up to 0.5 U, capped at your committed meal dose cap and your IOB headroom — to bring highs down a little faster. Excludes decelerating highs, sleep, and the post-rescue window; all hard hypo gates still apply. Default OFF. Uses the same hypo gate as the brake floor (14-day time below 63 mg/dL under 2.0% and below 70 mg/dL under 3.5%)."
     static let primerCap =
         "Fizzle-safe early primer delivered on a sustained rise during OBSERVING — gives an earlier meal response. Additive up to this base; any velocity-scaled excess is netted off the CONFIRMED commit-shot (move, not add). 0 = OFF. Auto-config derives a per-user value."
     static let primerBolusMode =
@@ -804,13 +804,13 @@ private enum BoostSettingInfo {
     static let hrStress =
         "Detect elevated HR without movement as possible stress or illness. Reduces insulin aggressiveness (raises target) when HR is in zone 2+ but steps are very low. Disable if you experience false positives."
     static let postExercise =
-        "After exercise, reduces Boost's bolus cap and Boost scale for a recovery window, to guard against delayed hypoglycaemia, and sets a temp target at the recovery target for the window unless you already have a temp target or override running. Under that target Boost stays on, with every SMB held to the bolus cap times the recovery scale. Active mode only."
+        "After exercise, reduces the Standard dose cap and Standard dose scale for a recovery window, to guard against delayed hypoglycaemia, and sets a temp target at the recovery target for the window unless you already have a temp target or override running. Under that target Boost stays on, with every SMB held to the Standard dose cap times the recovery scale. Active mode only."
     static let postExerciseHours =
         "How long the reduction remains active after exercise ends. Evidence supports 1–4 h; default 2 h covers the primary risk window (Riddell et al.)"
     static let postExerciseTarget =
         "The temp target Boost sets for the recovery window, 10 mg/dL higher after resistance exercise. A temp target or override of your own takes its place. Default 8.0 mmol/L / 144 mg/dL"
     static let postExerciseScale =
-        "Multiplier (0.0–1.0) applied to the Boost bolus cap and Boost scale during the recovery window. 0.5 = 50% reduction."
+        "Multiplier (0.0–1.0) applied to the Standard dose cap and Standard dose scale during the recovery window. 0.5 = 50% reduction."
     static let postExerciseMinDuration =
         "Recovery only triggers if exercise was detected for at least this many minutes. Avoids false triggers from brief activity bursts. Default: 10 min."
 }
