@@ -729,7 +729,7 @@ private enum BoostSettingInfo {
     static let boostInsulinReqPct =
         "Percentage of the algorithm's insulin requirement that Boost's base engine delivers as an SMB. Default: 50"
     static let boostScale =
-        "Multiplier for the Boost tier doses, scaled by the profile %. When the scaled value is 3 or more, the UAM Boost tiers (3 and 4) are off. Default: 1.0"
+        "Multiplier for the Boost tier doses, scaled by the activity or inactivity profile %. Your own override percentage does not change it. When the scaled value is 3 or more, the UAM Boost tiers (3 and 4) are off. Default: 1.0"
     static let overrideHypoProtections =
         "Lets this one run raise the meal dose caps, the cumulative SMB cap, the primer and aggression, lower hypo caution, and switch on Confirm sooner and Fast-carb confirm even though your time below 70 or 54 mg/dL is over the limit that normally holds them back. Lowerings still apply, and every value stays inside its own limits. The automatic runs keep the protections."
     static let boostMaxIob =

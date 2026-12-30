@@ -136,23 +136,11 @@ final class BoostActivityStore: @unchecked Sendable {
 
     /// The classifier's activity profile %, which applies only while no override percentage other than 100
     /// runs: AAPS's classifier changes the profile only with the profile switch at 100%, and an override's
-    /// percentage is Trio's profile switch. Until 16 December 2026 Trio stacked the two. `snapshot` is the
-    /// fresh snapshot, or nil.
+    /// percentage is Trio's profile switch. `snapshot` is the fresh snapshot, or nil. This is also the
+    /// percentage Boost applies on top of the profile it is given (AAPS's profileSwitch): the override
+    /// has already scaled that profile, so its percentage is not applied again (BOOST.md, 30 December 2026).
     static func activityProfilePercent(_ snapshot: BoostActivitySnapshot?, _ variables: TrioCustomOrefVariables) -> Double {
         if variables.useOverride, variables.overridePercentage != 100 { return 100 }
-        return snapshot?.profilePercent ?? 100
-    }
-
-    /// AAPS's profileSwitch, the percentage Boost applies on top of the profile it is given: the override's
-    /// percentage while one other than 100 runs, else the activity percentage. The profile Boost reads is
-    /// already scaled by the override, so the percentage bites twice on ISF and basal (a 50% override gives
-    /// the engine a quarter of the profile basal) and it scales Boost Scale and the percent scale. This is
-    /// deliberate in AAPS (the owner's decision of 8 November 2026): the percentage says the person is more
-    /// or less resistant, and Boost's own rules follow it. Until 16 December 2026 Trio applied it once.
-    static func dosingProfilePercent(_ snapshot: BoostActivitySnapshot?, _ variables: TrioCustomOrefVariables) -> Double {
-        if variables.useOverride, variables.overridePercentage != 100 {
-            return Double(truncating: variables.overridePercentage as NSNumber)
-        }
         return snapshot?.profilePercent ?? 100
     }
 
