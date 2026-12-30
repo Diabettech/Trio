@@ -264,18 +264,17 @@ import Testing
             exerciseState: "active", profilePercent: 80, targetBgMgdl: 150, updatedAt: now
         )
         var v = variables()
-        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 80)
-        #expect(BoostActivityStore.dosingProfilePercent(nil, v) == 100)
+        #expect(BoostActivityStore.activityProfilePercent(snap, v) == 80)
+        #expect(BoostActivityStore.activityProfilePercent(nil, v) == 100)
         v.useOverride = true
         v.overridePercentage = 100
-        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 80)
+        #expect(BoostActivityStore.activityProfilePercent(snap, v) == 80)
+        // The override has already scaled the profile Boost reads: its percentage is not applied again.
         v.overridePercentage = 50
         #expect(BoostActivityStore.activityProfilePercent(snap, v) == 100)
-        // AAPS's profileSwitch: the override's percentage takes the activity percentage's place.
-        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 50)
-        #expect(BoostActivityStore.dosingProfilePercent(nil, v) == 50)
+        #expect(BoostActivityStore.activityProfilePercent(nil, v) == 100)
         v.useOverride = false
-        #expect(BoostActivityStore.dosingProfilePercent(snap, v) == 80)
+        #expect(BoostActivityStore.activityProfilePercent(snap, v) == 80)
     }
 
     @Test("Targets are held to AAPS's limits, and the activity target applies only with no temp target") func targets() {
@@ -302,17 +301,17 @@ import Testing
         #expect(!lyumjev([]))
     }
 
-    @Test("An override's percentage reaches V1 twice, as an AAPS profile switch percentage does") func overridePercentTwice() throws {
+    @Test("An override's percentage reaches V1 once: Boost does not apply it again") func overridePercentOnce() throws {
         let base = try #require(try run(.active, tdd: 40))
         let baseBasal = try #require(base.boostV1?.currentBasal)
         let baseIsf = try #require(base.isf)
-        // 50%: the override halves the basal and doubles the ISF, and Boost applies the percentage again.
+        // 50%: the override halves the basal and doubles the ISF. Until 30 December 2026 Boost applied it again.
         let half = try #require(try run(.active, tdd: 40, override: 50))
-        #expect(abs(try #require(half.boostV1?.currentBasal) - baseBasal * 0.25) < 1E-9)
-        #expect(abs(try #require(half.isf) - baseIsf * 4) <= 0.2)
-        // 120%: 1.44 times the basal, the ISF divided by 1.44.
+        #expect(abs(try #require(half.boostV1?.currentBasal) - baseBasal * 0.5) < 1E-9)
+        #expect(abs(try #require(half.isf) - baseIsf * 2) <= 0.2)
+        // 120%: 1.2 times the basal, the ISF divided by 1.2.
         let raised = try #require(try run(.active, tdd: 40, override: 120))
-        #expect(abs(try #require(raised.boostV1?.currentBasal) - baseBasal * 1.44) < 1E-9)
-        #expect(abs(try #require(raised.isf) - baseIsf / 1.44) <= 0.2)
+        #expect(abs(try #require(raised.boostV1?.currentBasal) - baseBasal * 1.2) < 1E-9)
+        #expect(abs(try #require(raised.isf) - baseIsf / 1.2) <= 0.2)
     }
 }

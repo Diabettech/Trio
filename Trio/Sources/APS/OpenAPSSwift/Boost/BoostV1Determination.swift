@@ -199,10 +199,10 @@ enum BoostV1Determination {
     ) throws -> Determination {
         guard let currentIob = iobData.first else { throw DeterminationError.missingIob }
 
-        // AAPS's profileSwitch: an override's percentage, else the activity profile % from the classifier
-        // snapshot, fresh-guarded (`isFresh`). 100 means none.
+        // AAPS's profileSwitch: the activity profile % from the classifier snapshot, fresh-guarded
+        // (`isFresh`), and 100 while an override percentage runs. 100 means none.
         let freshSnap = BoostActivityStore.shared.snapshot.flatMap { $0.isFresh(at: currentTime) ? $0 : nil }
-        let profilePercent = BoostActivityStore.dosingProfilePercent(freshSnap, trioCustomOrefVariables)
+        let profilePercent = BoostActivityStore.activityProfilePercent(freshSnap, trioCustomOrefVariables)
         let profileScale = profilePercent / 100.0
 
         // Targets: the profile's (a temp target is already in them), an override target in its place

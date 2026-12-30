@@ -2,8 +2,9 @@ import Foundation
 
 /// The AAPS Boost release this port is synced to (AAPS `Versions.boostVersion`). Trio's own
 /// APP_VERSION belongs to the upstream project, so the Boost version is carried separately.
+/// 6.4.5.1 is 6.4.5 with a set percentage applied once (30 December 2026).
 public enum BoostVersion {
-    public static let synced = "6.4.5"
+    public static let synced = "6.4.5.1" // nosemgrep: hardcoded-ip-address - a version, not an address
 }
 
 public enum BoostMode: String, Codable, CaseIterable, Identifiable, Sendable {

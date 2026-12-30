@@ -3,7 +3,7 @@
 ## Boost in Trio
 
 This branch is Boost-in-Trio: Trio with the Boost meal logic from
-[Boost in AAPS](https://github.com/Diabettech/Boost) (6.4.5), maintained by Diabettech. It is not a
+[Boost in AAPS](https://github.com/Diabettech/Boost) (6.4.5.1), maintained by Diabettech. It is not a
 release of, or supported by, the Trio project. You build it yourself and you are responsible for how
 you use it. [BOOST.md](BOOST.md) describes the port in detail, including how steps and heart rate are
 used and what differs from AAPS.
@@ -141,7 +141,7 @@ different", so they are useful here too.
   glucose level, trend and IOB.
 - [Analyser](https://diabettech.github.io/Boost/boost_analyser.html): reads your own Nightscout data and
   compares Boost 6.4.5 with the system you used before it, or the one you use now. It reads a Trio
-  Nightscout. Records from this branch carry Boost version 6.4.5, so it labels them "Boost 6.4.5";
+  Nightscout. Records from this branch carry Boost version 6.4.5.1, which it labels "Boost 6.4.5";
   records from Trio without Boost are labelled "Trio". It was checked against Trio's upload format
   with made-up records and has not yet been run on a Trio user's data.
 - [Tuning Guide](https://diabettech.github.io/Boost/boost_tuning_guide.html): what each setting does.
