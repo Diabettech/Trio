@@ -468,7 +468,9 @@ public enum BoostV5Engine {
             committedCapU: inputs.committedCapU,
             asleep: inputs.asleep,
             postRescueWindow: inputs.postRescueWindow,
-            hardGateFired: phase3.reductions.hardGateFired != nil
+            hardGateFired: phase3.reductions.hardGateFired != nil,
+            exerciseActive: inputs.exerciseActive,
+            inPostExerciseWindow: inputs.inPostExerciseWindow
         )
         let doseBeforeVelocityBudget = finalDose
         let velocityBudgetWouldAdd: Double?
@@ -765,16 +767,21 @@ enum VelocityBudgetFloor {
         committedCapU: Double,
         asleep: Bool,
         postRescueWindow: Bool,
-        hardGateFired: Bool
+        hardGateFired: Bool,
+        exerciseActive: Bool,
+        inPostExerciseWindow: Bool
     ) -> Double? {
+        // No floor in exercise, and half in the post-exercise window as the meal budget is (AAPS
+        // 6.4.5.2, f85b2fa604): until then it gave 0.5 U to a person classed as exercising.
         let conditionsMet = state != .recovering
             && bg > minBgMgdl
             && budgetU <= maxBudgetU
             && !asleep
             && !postRescueWindow
+            && !exerciseActive
         guard conditionsMet else { return nil }
         if hardGateFired { return 0.0 }
-        return min(tierU, committedCapU)
+        return min(tierU * AggressionBudgetEngine.postExerciseRecoveryModifier(inPostExerciseWindow), committedCapU)
     }
 }
 

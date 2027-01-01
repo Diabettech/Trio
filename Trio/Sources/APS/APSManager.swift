@@ -660,6 +660,7 @@ final class BaseAPSManager: APSManager, Injectable {
             let boostEnabled = (boostPrefs?.boostMode ?? .off) != .off
             if boostEnabled {
                 let monitor = boostActivityMonitor
+                let recoveryTtBefore = BoostActivityStore.boostRecoveryTtStartMs
                 let refreshed = await answer(within: 5, else: false) { finish in
                     Task {
                         await monitor?.refresh()
@@ -667,6 +668,17 @@ final class BaseAPSManager: APSManager, Injectable {
                     }
                 }
                 if !refreshed { warning(.loop, "Boost activity refresh took over 5 s; this cycle uses the last snapshot") }
+                // The refresh ended a bout and set Boost's recovery target. The profile above was made before
+                // it, so make it again: this cycle then doses to the recovery target with the recovery limits,
+                // where it had dosed to the profile target for one cycle (AAPS 6.4.5.2, f85b2fa604). Only after a
+                // finished refresh: a late one has stored the target but not yet the recovery window, and the
+                // target alone would read as the person's own high target.
+                // shortcut: the target's file write is queued, not awaited; if it loses the race this cycle
+                // doses as before. Await it if a log shows "profile made again" without the target.
+                if refreshed, BoostActivityStore.boostRecoveryTtStartMs != recoveryTtBefore {
+                    try await openAPS.createProfiles(for: settingsManager.settings.dosingMode)
+                    info(.loop, "Boost recovery target set this cycle; profile made again")
+                }
             }
 
             // Composed brake-floor hypo-gate (2026-07-08, AAPS 9110ef2520 + 8b492a08e7). The floor is

@@ -12,12 +12,20 @@ final class VelocityBudgetFloorTests: XCTestCase {
     private func target(
         state: MealHypothesis = .idle, bg: Double = 220, budgetU: Double = 0,
         committedCapU: Double = 0.5, asleep: Bool = false, postRescueWindow: Bool = false,
-        hardGateFired: Bool = false
+        hardGateFired: Bool = false, exerciseActive: Bool = false, inPostExerciseWindow: Bool = false
     ) -> Double? {
         VelocityBudgetFloor.targetDose(
             state: state, bg: bg, budgetU: budgetU, committedCapU: committedCapU,
-            asleep: asleep, postRescueWindow: postRescueWindow, hardGateFired: hardGateFired
+            asleep: asleep, postRescueWindow: postRescueWindow, hardGateFired: hardGateFired,
+            exerciseActive: exerciseActive, inPostExerciseWindow: inPostExerciseWindow
         )
+    }
+
+    func testNoFloorInExerciseAndHalfInTheRecoveryWindow() {
+        XCTAssertNil(target(exerciseActive: true))
+        XCTAssertNil(target(exerciseActive: true, inPostExerciseWindow: true))
+        XCTAssertEqual(target(committedCapU: 2.0, inPostExerciseWindow: true) ?? -1, 0.25, accuracy: 1E-12)
+        XCTAssertEqual(target(committedCapU: 0.1, inPostExerciseWindow: true) ?? -1, 0.1, accuracy: 1E-12) // cap binds
     }
 
     func testQualifyingCycleReturnsTheTierHoldCappedAtCommitted() {
@@ -48,7 +56,8 @@ final class VelocityBudgetFloorTests: XCTestCase {
         func both(_ budget: Double) -> Bool {
             let vb = VelocityBudgetFloor.targetDose(
                 state: .confirmed, bg: 270, budgetU: budget, committedCapU: 0.5,
-                asleep: false, postRescueWindow: false, hardGateFired: false
+                asleep: false, postRescueWindow: false, hardGateFired: false,
+                exerciseActive: false, inPostExerciseWindow: false
             )
             let composed = ComposedFloor.targetDose(
                 state: .confirmed, bg: 270, eventualBg: 200, targetBg: 100, asleep: false,
